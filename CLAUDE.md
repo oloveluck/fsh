@@ -947,3 +947,18 @@ failures (2) and one SUSHI quirk (a flag on `value[x] 0..0` in an Extension with
   contradicting ones).
 Corpus floors held (IPS 109, mCODE 345, Plan-Net 104, HRex 46, Genomics 136; GoFSH 117/348;
 importer 514/515; golden 22/22); tests 786 -> 831.
+
+## A module under a configuration with dependencies (2026-11-29)
+Found timing what a `#lang fsh` module costs to load (whole mCODE as one module). `base.rkt`'s
+`with-config` put the configuration's dependency packages ahead of `(current-sd-packages)`, which
+is `#f` unless a caller set it: the list ended in `#f`. So a module beside a sushi-config.yaml
+with `dependencies` failed when loaded (a contract violation from fhir/sd/sd-index), and its BUILD
+said nothing of a misspelt element — the reader's rule check runs under the same context and
+treats a compile that cannot run as deciding nothing. `config-packages` builds the context as
+`compile-project` does: the dependencies, then the caller's packages, or (none set) the packages
+SUSHI loads implicitly and the version's core. `tests/module-config-test.rkt` has both halves.
+Named, not fixed: `base.rkt` loads the R5 types whatever the configuration's `fhirVersion`, so a
+module of an R4 project compiles its Instances with R5's elements (whole mCODE as one module: 310
+of 349 resources as `compile-project` writes them; the 39 are examples with R4-only elements —
+`medicationCodeableConcept`, `reasonReference`). `raco fsh`, `raco fsh check` and the workspace
+compile a project with its own version's types and are not affected.

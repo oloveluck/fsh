@@ -23,7 +23,9 @@
          (only-in "project.rkt" find-config)
          (only-in "context-hint.rkt" with-context-hint)
          (only-in fhir/diagnostic diagnostic raise-diagnostic)
-         (only-in "ig-config.rkt" read-ig-config ig-config-canonical ig-config-fhir-version ig-config-dependencies dependency-packages)
+         (only-in "ig-config.rkt" read-ig-config ig-config-canonical ig-config-fhir-version ig-config-dependencies dependency-packages
+                  implicit-packages)
+         (only-in fhir/spec-package spec-package-path)
          "compile.rkt")
 
 ;; with-config : module-source thunk -> value   the thunk under the project's sushi-config.yaml
@@ -34,10 +36,24 @@
     [(not cfg) (thunk)]
     [else
      (define-values (deps _missing) (dependency-packages (or (ig-config-dependencies cfg) '())))
+     (define version (or (ig-config-fhir-version cfg) (fsh-fhir-version)))
      (parameterize ([canonical-base (or (ig-config-canonical cfg) (canonical-base))]
-                    [fsh-fhir-version (or (ig-config-fhir-version cfg) (fsh-fhir-version))]
-                    [current-sd-packages (append deps (current-sd-packages))])
+                    [fsh-fhir-version version]
+                    [current-sd-packages (config-packages deps version (current-sd-packages))])
        (thunk))]))
+
+;; config-packages : (listof path) version (listof path)|#f -> (listof path)|#f
+;; the package context of a module under a configuration: its dependencies ahead of the caller's
+;; packages; when the caller set none, ahead of what a project gets (the packages SUSHI loads
+;; implicitly, then the version's core), as compile-project builds it. No dependencies and no
+;; caller's packages: the default, untouched.
+(define (config-packages deps version given)
+  (cond [given (append deps given)]
+        [(null? deps) #f]
+        [else
+         (define core (spec-package-path (if (regexp-match? #rx"^4[.]" version) "hl7.fhir.r4.core.tgz" "hl7.fhir.r5.core.tgz")
+                                         #:optional? #t))
+         (append deps (implicit-packages version) (if core (list core) '()))]))
 ;; canonicals : compiled -> (hash name|id -> url)
 ;; unknown-canonical : name names -> raises   one line, the nearest name and the others (a raw
 ;; arguments error with a stack was what a misspelt `canonical-of` gave)
