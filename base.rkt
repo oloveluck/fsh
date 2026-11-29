@@ -28,7 +28,8 @@
 
 ;; what only some modules need, loaded when one does: the compiler (a module whose resources were
 ;; not kept), the typed nodes (`resources`), the entity ASTs (`document`), printing (`racket x.fsh`)
-(lazy-require ["module.rkt" (compile-module typed-resources)]
+(lazy-require ["module.rkt" (compile-module)]
+              ["types.rkt" (typed-resources)]
               [racket/fasl (fasl->s-exp)]
               [fhir/serialize/fhir-json (write-fhir-json)])
 

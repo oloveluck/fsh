@@ -1007,3 +1007,12 @@ resources) loads in 82-110 ms (it took 2 s: 0.45 s of compiler and 1.5 s of comp
 `typed-resources`); a process that builds modules of two FHIR versions keeps what it can (the
 second version's types replace the first's once, and a module of the first after that is compiled
 when loaded).
+
+## The grammar when a text needs it; typed nodes without the compiler (2026-11-29)
+Two things the kept-module work named or met. parser/parse.rkt loads brag's parser of the grammar
+(`lazy-require`, `g:parse-to-datum`) when a header or rule first needs it — a mistake, or one of
+the rules the grammar reads two ways (a ValueSet's or RuleSet's caret or insert) — not with the
+parser: 43 ms of every process that reads FSH. And `types.rkt` (new: `r4?`, `types-of`,
+`types-in-force`, `ensure-types!`, `typed-resources`, moved from module.rkt) is what a built
+module's `resources` loads: the version's types and the JSON reader, no compiler
+(`tests/kept-module-test.rkt` checks `fsh/compile` stays undeclared after `resources`).

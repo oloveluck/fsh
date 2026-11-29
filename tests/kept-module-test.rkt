@@ -54,10 +54,16 @@
 (define by-project (project-artifacts (compile-project (build-path dir "input"))))
 (check-equal? compiled by-project)
 
-;; the values made on demand: the typed nodes and the entity ASTs
-(define-values (resources document)
-  (loaded orders (lambda () (values (dynamic-require orders 'resources) (dynamic-require orders 'document)))))
+;; the values made on demand: the typed nodes and the entity ASTs. The typed nodes take the
+;; version's types and no compiler (fsh/types)
+(define-values (resources compiler-for-nodes? r4-for-nodes? document)
+  (loaded orders (lambda ()
+                   (define nodes (dynamic-require orders 'resources))
+                   (values nodes (declared? "fsh/compile.rkt") (declared? "fhir/r4/schemas.rkt")
+                           (dynamic-require orders 'document)))))
 (check-equal? (length resources) 2)
+(check-false compiler-for-nodes? "`resources` loads no compiler")
+(check-true r4-for-nodes? "`resources` loads the module's own FHIR version's types")
 (check-equal? (length document) 2)
 (check-equal? (prefab-struct-key (car document)) 'fsh-profile)
 

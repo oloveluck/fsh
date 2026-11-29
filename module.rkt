@@ -15,14 +15,12 @@
 ;;;   - a file that defines a Logical model or a Resource: compiling it registers the type, which a
 ;;;     module loaded after it may name.
 ;;;
-;;; base.rkt (the module language) loads this module only for a file of the second kind, and for
-;;; `resources` (the typed nodes).
+;;; base.rkt (the module language) loads this module only for a file of the second kind; the
+;;; typed nodes (`resources`) are types.rkt's, which loads no compiler.
 
 (require racket/contract
          (only-in racket/fasl s-exp->fasl fasl->s-exp)
-         (only-in fhir/model/registry type-spec-of fhir-spec-url)
-         (only-in fhir/serialize/from-json from-json)
-         (only-in fhir/result/result ok? ok-value)
+         (only-in "types.rkt" r4? ensure-types! types-in-force)
          (only-in fhir/sd/sd-index current-sd-packages)
          (only-in fhir/spec-package spec-package-path)
          (only-in fhir/diagnostic diagnostic diagnostic? diagnostic-severity raise-diagnostic)
@@ -48,12 +46,7 @@
   [module-compilation (-> list? any/c (values (or/c (listof hash?) #f) (listof path?) string?))]
   ;; compile-module : entities (listof loc|#f) module-source -> (listof jsexpr)   the module compiled
   ;; when it is loaded; an entity that fails raises one positioned line at its header
-  [compile-module (-> list? list? any/c (listof hash?))]
-  ;; typed-resources : (listof jsexpr) version -> (listof node|jsexpr)   each resource as a typed
-  ;; node of the version's types (as it stands when it does not read)
-  [typed-resources (-> (listof hash?) string? list?)]
-  ;; types-in-force : -> "R4" | "R5" | … | #f   the FHIR version whose types this process reads by
-  [types-in-force (-> (or/c string? #f))]))
+  [compile-module (-> list? list? any/c (listof hash?))]))
 
 ;; ---- the setting -------------------------------------------------------------------------------
 ;; A Setting is (setting canonical version packages status own-version files): the canonical base,
@@ -111,27 +104,6 @@
     (thunk)))
 
 (define (with-config src thunk) (in-setting (setting-of src) thunk))
-
-;; ---- one FHIR version's types to a process -------------------------------------------------------
-;; The compiler reads element types from the registered types, which a process holds for ONE
-;; version (types are registered by name: fhir/model/registry). A type's specification url says
-;; which (https://hl7.org/fhir/R4/patient.html#Patient).
-(define (r4? version) (regexp-match? #rx"^4[.]" version))
-;; types-of : version -> "R4" | "R5"   the types a version is compiled by (as compile-project: 4.x
-;; by R4's, anything else by R5's)
-(define (types-of version) (if (r4? version) "R4" "R5"))
-(define (types-in-force)
-  (define spec (type-spec-of 'Patient))
-  (define m (and spec (regexp-match #rx"/fhir/(R[0-9]+)/" (fhir-spec-url spec))))
-  (and m (cadr m)))
-;; ensure-types! : version -> boolean   are the version's types in force? They are loaded when the
-;; process has not loaded them yet — over another version's when those are not pinned. Loaded
-;; before, and since replaced, they cannot be put back: #f.
-(define (ensure-types! version)
-  (define want (types-of version))
-  (unless (equal? (types-in-force) want)
-    (dynamic-require (if (r4? version) 'fhir/r4/schemas 'fhir/r5/schemas) #f))
-  (equal? (types-in-force) want))
 
 ;; ---- built ---------------------------------------------------------------------------------------
 (define (module-compilation entities src)
@@ -192,15 +164,8 @@
     (eprintf "~a: written for FHIR ~a, compiled here by ~a's types (this program loaded them first): an element only FHIR ~a has is not written as it should be. Load this module before whatever loads ~a's types.\n"
              (if (path? src) (path->string src) "fsh") version (types-in-force) version (types-in-force))))
 
-(define (typed-resources compiled version)
-  (ensure-types! version)
-  (for/list ([j (in-list compiled)])
-    (let ([r (from-json j #:lenient? #t)]) (if (ok? r) (ok-value r) j))))
-
 (module+ test
   (require rackunit)
-  (check-equal? (types-of "4.0.1") "R4")
-  (check-equal? (types-of "5.0.0") "R5")
   (check-true (literal? (list (hasheq 'a 1 'b (list "x" 2.5 #t 'null)))))
   (check-false (literal? (list (lambda () 1))))
   ;; the caller's packages after the dependencies; with none given, the version's own core package

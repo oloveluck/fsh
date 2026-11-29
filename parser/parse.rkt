@@ -15,10 +15,14 @@
          racket/match
          (only-in racket/list append* take last)
          (only-in racket/string string-split string-replace)
-         (prefix-in g: "grammar.rkt")
+         racket/lazy-require
          "lexer.rkt"
          "descent.rkt"
          "ast.rkt")
+
+;; brag's parser of the grammar reads what descent leaves (a header or rule with a mistake in it,
+;; the rules the grammar reads two ways): it is loaded when a text first needs it
+(lazy-require ["grammar.rkt" ([parse-to-datum g:parse-to-datum])])
 
 (provide
  (contract-out
