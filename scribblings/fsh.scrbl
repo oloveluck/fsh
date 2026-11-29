@@ -694,7 +694,11 @@ profile of the first example comes back with its fixed values as @tt{^} rules
 
 A @tt{.fsh} file whose first line is @tt{#lang fsh} is a Racket module, so a program can require it
 and use what it defines. The file is compiled when the program is built: a misspelt field in a
-profile stops the build, at its line. (@tt{raco fsh} reads a file with or without that first line.)
+profile stops the build, at its line, and the built module holds the compiled resources, so
+loading it compiles nothing. @tt{raco make} builds it again when the file, its
+@tt{sushi-config.yaml} or a package it depends on changes. A file that uses a name another file
+defines (its profile, a rule set) cannot be compiled on its own: it is compiled when it is loaded,
+after the module that defines the name. (@tt{raco fsh} reads a file with or without that first line.)
 
 @racketblock[
 (require (only-in "lab.fsh" compiled canonical-of)
@@ -803,9 +807,12 @@ most resources come out identical to the published ones and a minority differ in
 IG Publisher would convert it.}
 @item{@bold{The decompiler writes plain FSH.} It does not gather repeated addresses into aliases or
 repeated rules into rule sets, and it writes a profile's fixed values as @tt{^} rules.}
-@item{@bold{Building a module is not checking it.} Requiring a @tt{#lang fsh} file compiles it and
+@item{@bold{Building a module is not checking it.} Building a @tt{#lang fsh} file compiles it and
 catches a misspelt field; only @tt{raco fsh check} (or @racket[check-fsh-project]) validates the
-examples.}]
+examples.}
+@item{@bold{A built module is what was built.} A program run over compiled files without
+@tt{raco make} uses the resources of the last build, as any Racket program uses its compiled
+files.}]
 
 @section[#:tag "words"]{Words used here}
 

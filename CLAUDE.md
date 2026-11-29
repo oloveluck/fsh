@@ -962,3 +962,48 @@ module of an R4 project compiles its Instances with R5's elements (whole mCODE a
 of 349 resources as `compile-project` writes them; the 39 are examples with R4-only elements —
 `medicationCodeableConcept`, `reasonReference`). `raco fsh`, `raco fsh check` and the workspace
 compile a project with its own version's types and are not affected.
+
+## A built module keeps the resources its build compiled (2026-11-29)
+The main repo's CLAUDE.md, "Modules that keep what their build computed". A `#lang fsh` module was
+compiled twice — by the reader, to check it, the result thrown away, and again every time the
+module was loaded — and its language loaded the whole compiler and R5's types whatever the module
+needed. Now:
+- **module.rkt** (new) is what a module is made of. Its SETTING (`setting-of`, `in-setting`) is the
+  nearest sushi-config.yaml read as `compile-project` reads it: canonical, FHIR version, the
+  package context (the dependencies, the implicit packages, the VERSION's core package — one list
+  for equal contexts), and the status and version the definitions take (`draft` when the
+  configuration states none; they were the compiler's `active` in a module). `module-compilation`
+  compiles the entities for the build and answers the resources when they can be KEPT:
+  the version's types are in force (`ensure-types!`, `types-in-force`: a type's specification url
+  says the version), every entity compiled with nothing asked of what other modules registered
+  (instance.rkt `consult-registry?` off: a kept result depends only on the file, the
+  configuration and the packages), no entity defines a type (a Logical model, a Resource: its
+  compilation registers the type), and the value comes back the same from bytes. Otherwise #f, and
+  `compile-module` compiles when the module is loaded, as before (a module compiled by another
+  version's types than its own says so once, on stderr).
+- **lang/reader.rkt** emits one form, `(fsh-module-form kept asts (loc …) (file …) version)`: the
+  kept resources or #f, the entity ASTs as bytes (racket/fasl), each entity's position, the files
+  the compilation read (the configuration, its dependency and implicit packages; not the core
+  package, which a version fixes) and the FHIR version.
+- **base.rkt** is the resources and their registration: `compiled` is the literal (or
+  `compile-module`), the files are registered with the compilation manager
+  (`register-external-file`: `raco make` builds the module again when its sushi-config.yaml or a
+  dependency package changes), and what only some programs ask for is made when asked —
+  `resources` (typed nodes) and `document` (the ASTs) are values forced at their first use
+  (`define-forced`), the compiler, the types and the JSON writer are `lazy-require`d.
+  `with-config` moved to module.rkt; `fsh-entity` is gone.
+Two defects went with it, both of the old module language: an R4 project's Instances were
+compiled by R5's types (whole mCODE as one module: 310 of 349 resources as `compile-project`
+writes them; 349 now), and a configured R4 project without dependencies was compiled against the
+R5 core package (`medicationCodeableConcept` "is not an element of MedicationRequest").
+`tests/kept-module-test.rkt`: a built module of an R4 project loads with neither `fsh/compile`
+nor a FHIR version's types declared and holds exactly what `compile-project` writes for the
+folder; `resources` and `document` answer; its configuration is a dependency and a changed one
+rebuilds it; a file that needs another module's profile, and one that defines a Logical model,
+are compiled when loaded. Measured (one machine, best of 5, whole process; Racket alone is 70 ms):
+a program that only requires a small profile 451 -> ~170 ms; whole mCODE as one module (349
+resources) loads in 82-110 ms (it took 2 s: 0.45 s of compiler and 1.5 s of compiling), its build
+4.3 -> 2.4 s. Not done: `resources` loads the compiler with the types (module.rkt holds
+`typed-resources`); a process that builds modules of two FHIR versions keeps what it can (the
+second version's types replace the first's once, and a module of the first after that is compiled
+when loaded).

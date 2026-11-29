@@ -52,7 +52,8 @@ guide is what fhir-mcp serves as `learn://fsh`). This skill is the workflow arou
 A file that starts with `#lang fsh` is a module:
 ```racket
 #lang racket/base
-(require "bp.fsh")                 ; compiles when this module compiles
+(require "bp.fsh")                 ; compiled when this module is built (raco make): the built file
+                                   ; holds the resources, and loading it compiles nothing
 (for ([r compiled]) (printf "~a/~a\n" (hash-ref r 'resourceType) (hash-ref r 'id)))
 ```
 It provides `compiled` (FHIR JSON), `resources` (typed nodes) and `document` (the AST), and

@@ -108,6 +108,10 @@ Parent: Patient
 * birthDate 1..1
 ```
 saved as `patients.fsh`, is used from Racket as `(require "patients.fsh")` (then `compiled`).
+A built module (`raco make`) holds the resources its build compiled: loading it compiles nothing,
+and `raco make` builds it again when the file, its `sushi-config.yaml` or a dependency package
+changes. (A file that needs a name another file defines is compiled when it is loaded, after
+the module that defines the name.)
 Without the `#lang fsh` line, requiring the file fails with `default-load-handler: expected a
 `module' declaration, but found something else`: add the line. `raco fsh` reads the file with or
 without it.

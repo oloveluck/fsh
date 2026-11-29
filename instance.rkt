@@ -41,6 +41,9 @@
   [core-type-name (-> string? (or/c string? #f))]
   ;; a StructureDefinition a required module registered, by url, id or name
   [registered-sd (-> string? (or/c hash? #f))]
+  ;; whether registered-sd answers: off while a module is compiled for its build, whose result may
+  ;; depend only on the file, its configuration and the packages
+  [consult-registry? (parameter/c boolean?)]
   ;; an assigned FSH value as the element's JSON, by the element's ftype
   [coerce (-> any/c any/c any/c)]
   ;; what `extension[Name]` may name besides a slice: an alias, a local profile, a url, a packaged Extension
@@ -261,9 +264,11 @@
 ;; registered (fhir/registry: a `#lang fsh` module registers what it defines), by url, id or name — so
 ;; a file of examples runs after the module of its profiles is required (`InstanceOf: IntakePatient`
 ;; in bad/bad.fsh, the profile in profiles/intake.fsh)
+(define consult-registry? (make-parameter #t))
 (define (registered-sd n)
-  (or (registered-resource "StructureDefinition" n)
-      (for/first ([r (in-list (registered-resources "StructureDefinition"))] #:when (equal? (hash-ref r 'name #f) n)) r)))
+  (and (consult-registry?)
+       (or (registered-resource "StructureDefinition" n)
+           (for/first ([r (in-list (registered-resources "StructureDefinition"))] #:when (equal? (hash-ref r 'name #f) n)) r))))
 ;; slice-positions : instance aliases -> (hash (cons field index) -> slice-name)   where each
 ;; top-level named slice the instance mentions (`component[systolic]`) was placed
 (define (slice-positions e aliases)
