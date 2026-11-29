@@ -10,7 +10,8 @@
 ;;; changes. A file that needs a name another module defines, or that defines a type (a Logical
 ;;; model), is compiled when it is loaded, as before.
 
-(require rackunit racket/file compiler/cm
+(require rackunit racket/file
+         (rename-in (submod fhir/lang/kept testing) [build! built!])
          (only-in fsh/project compile-project project-artifacts))
 
 (define dir (make-temporary-directory "fsh-kept-~a"))
@@ -32,11 +33,8 @@
                  "* subject = Reference(Patient/ann)\n"))
 (define orders (put! "input/orders.fsh" (string-append "#lang fsh\n" text)))
 
-;; built : file -> void   the module built if it needs to be, as `raco make` decides
-(define (built! file) (parameterize ([current-namespace (make-base-empty-namespace)]) (managed-compile-zo file)))
 ;; loaded : file (namespace-thunk) -> value   the module loaded in a namespace of its own
-(define (loaded file thunk) (parameterize ([current-namespace (make-base-empty-namespace)]) (dynamic-require file #f) (thunk)))
-(define (declared? m) (module-declared? `(lib ,m) #f))
+(define (loaded file thunk) (in-new-namespace (lambda () (dynamic-require file #f) (thunk))))
 (define (id-of j) (hash-ref j 'id #f))
 
 (built! orders)
@@ -68,9 +66,8 @@
 (check-equal? (prefab-struct-key (car document)) 'fsh-profile)
 
 ;; its configuration is a dependency: changed, the module is built again and says the new canonical
-(define dep (call-with-input-file (build-path dir "input" "compiled" "orders_fsh.dep") read))
-(check-true (for/or ([d (in-list (cdddr dep))]) (and (pair? d) (eq? (car d) 'ext) (regexp-match? #rx"sushi-config[.]yaml" (format "~s" d))))
-            (format "~s" dep))
+(define externals (external-dependencies orders))
+(check-true (for/or ([e (in-list externals)]) (regexp-match? #rx"sushi-config[.]yaml" e)) (format "~s" externals))
 (define cfg (put! "sushi-config.yaml" (config "http://example.org/hospital")))
 (file-or-directory-modify-seconds cfg (+ (current-seconds) 5))
 (built! orders)
@@ -84,11 +81,12 @@
 (built! profile)
 (built! example)
 (define-values (claimed compiler-after-profile? compiler-after-example?)
-  (parameterize ([current-namespace (make-base-empty-namespace)])
-    (dynamic-require profile #f)
-    (define before (declared? "fsh/compile.rkt"))
-    (define c (dynamic-require example 'compiled))
-    (values (hash-ref (hash-ref (car c) 'meta) 'profile) before (declared? "fsh/compile.rkt"))))
+  (in-new-namespace
+   (lambda ()
+     (dynamic-require profile #f)
+     (define before (declared? "fsh/compile.rkt"))
+     (define c (dynamic-require example 'compiled))
+     (values (hash-ref (hash-ref (car c) 'meta) 'profile) before (declared? "fsh/compile.rkt")))))
 (check-equal? claimed '("http://example.org/hospital/StructureDefinition/split-patient"))
 (check-false compiler-after-profile?)
 (check-true compiler-after-example?)

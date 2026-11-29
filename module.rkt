@@ -15,8 +15,8 @@
 ;;;   - a file that defines a Logical model or a Resource: compiling it registers the type, which a
 ;;;     module loaded after it may name.
 ;;;
-;;; base.rkt (the module language) loads this module only for a file of the second kind; the
-;;; typed nodes (`resources`) are types.rkt's, which loads no compiler.
+;;; base.rkt (the module language) loads this module only for a module whose resources were not
+;;; kept; the typed nodes (`resources`) are types.rkt's, which loads no compiler.
 
 (require racket/contract
          (only-in racket/fasl s-exp->fasl fasl->s-exp)
@@ -36,8 +36,6 @@
 
 (provide
  (contract-out
-  ;; with-config : module-source thunk -> value   the thunk under the module's setting
-  [with-config (-> any/c (-> any) any)]
   ;; module-compilation : entities module-source -> (values Kept files version)
   ;; the module compiled for its build. Raises the first rule-level error, positioned at its rule.
   ;; Kept: the resources (a list of jsexpr) when they can be kept, else #f; files: what the
@@ -102,8 +100,6 @@
                  [fsh-config-version (setting-own-version s)]
                  [current-sd-packages (setting-packages s)])
     (thunk)))
-
-(define (with-config src thunk) (in-setting (setting-of src) thunk))
 
 ;; ---- built ---------------------------------------------------------------------------------------
 (define (module-compilation entities src)

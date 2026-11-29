@@ -1008,6 +1008,14 @@ resources) loads in 82-110 ms (it took 2 s: 0.45 s of compiler and 1.5 s of comp
 second version's types replace the first's once, and a module of the first after that is compiled
 when loaded).
 
+## The module language, tidied (2026-11-29)
+The quality pass over the kept-module work (the main repo's CLAUDE.md, "Third part"): base.rkt
+takes `define-forced` and `define-reader-form` from `fhir/lang/kept` (it had its own
+`define-forced`, over a promise the caller made); the name -> url table `canonical-of` reads is
+made once, at its first call (it was rebuilt at every call, twice for a misspelt name);
+module.rkt lost `with-config`, which nothing called since the reader took `module-compilation`;
+the kept-module test uses the foundation's build helpers. No behaviour changed.
+
 ## The grammar when a text needs it; typed nodes without the compiler (2026-11-29)
 Two things the kept-module work named or met. parser/parse.rkt loads brag's parser of the grammar
 (`lazy-require`, `g:parse-to-datum`) when a header or rule first needs it — a mistake, or one of
