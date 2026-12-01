@@ -84,6 +84,13 @@
                                            "* component[weight].code = http://loinc.org#29463-7"))
                 '())
 
+  ;; a regular expression with a backslash that begins no FHIRPath escape (N2's rerun)
+  (let ([ns (apply notes (append (list "Invariant: when-form" "Description: \"a time to the second\""
+                                       "Expression: \"$this.toString().matches('^[0-9]{2}(\\\\.[0-9]+)?$')\"" "Severity: #error" "")
+                                 (profile-with "* effectiveDateTime obeys when-form")))])
+    (check-equal? (map car ns) '(warning))
+    (check-regexp-match #rx"invariant `when-form`: HL7's validator refuses a backslash in a string that begins no escape" (caddar ns)))
+
   ;; ---- fhir-examples' experiment N2: two more things that compile here and HL7's validator
   ;; does not take ----
   ;; a range written as a cardinality: a maximum above the base type's

@@ -180,6 +180,10 @@ record in eight to the reference):
 - `` invariant `x`: HL7's validator misreads a negative number that `and`, `or`, `xor` or `implies`
   follows ``: put each comparison in brackets, `(v >= -0.3) and (v <= 1.0)`.
 - `` invariant `x`: HL7's validator has no `toDate()` ``: compare the values as they are.
+- `` invariant `x`: HL7's validator refuses a backslash in a string that begins no escape (`\.`) ``:
+  in a regular expression write a class (`matches('^[0-9]+([.][0-9]+)?$')`), or double the
+  backslash — four of them in an FSH `Expression:` string. The constraint otherwise fails for
+  every record.
 - `` invariant `x`: its expression is not FHIRPath ``: a validator fails such a constraint for
   every record.
 - `` slice `component[weight]` is told by `code`, and its value is given below it, at
