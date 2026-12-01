@@ -1075,3 +1075,9 @@ one. What changed, each with a test:
 Named, not done: a check for an Invariant named like one of FHIR's own constraints (the keys
 are spread over every core definition); a note at `only Reference(X)` itself (it would fire on
 every published guide).
+- **`raco fsh <dir>` writes its files when there are only warnings** (cli.rkt `compile-path`):
+  any diagnostic stopped it with exit 1 and nothing written, so a guide with a display in a
+  pattern, or with one of the notes about HL7's validator, produced no file — and
+  fhir-examples' `./try` for the FSH route gave no verdict until every warning was gone. Errors
+  still stop it. Found scoring N2's guides again with the warnings above: the one lineage they
+  flag was "not compiled". `tests/cli-test.rkt`. Suite 909.

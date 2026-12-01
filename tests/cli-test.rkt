@@ -57,4 +57,19 @@
   (check-equal? code 1)
   (check-regexp-match #rx"a[.]fsh:6:9: fsh lint error: The Target of a Mapping is a quoted string: write `Target: \"http://example.org/target\"`" err))
 
+;; any diagnostic stopped the compile, so a guide with a warning wrote no file (found scoring
+;; fhir-examples' experiment N2 again: a lineage's guide, now warned of, was "not compiled")
+(test-case "warnings are printed and the files are written, exit 0"
+  (project! "warned" (string-append "Profile: P
+Parent: Observation
+"
+                                    "* value[x] only integer
+* valueInteger 0..28
+"))
+  (define-values (code out err) (fsh "warned" "--fhir-version" "4.0.1" "-o" "warned-out"))
+  (check-equal? code 0)
+  (check-regexp-match #rx"a[.]fsh:1:1: fsh compile warning: profile: P: `value\\[x\\]` is given a maximum of 28" err)
+  (check-regexp-match #rx"wrote 1 artifact" out)
+  (check-true (file-exists? (build-path dir "warned-out" "StructureDefinition-P.json"))))
+
 (delete-directory/files dir)

@@ -44,10 +44,15 @@
   (for ([d (in-list (project-missing p))])
     (eprintf "fsh: dependency ~a ~a not found (looked for ~a-~a.tgz in fhir-spec); its profiles will not resolve\n"
              (car d) (cdr d) (car d) (cdr d)))
+  ;; every diagnostic is printed; an ERROR stops here (exit 1, nothing written). Warnings alone
+  ;; do not: the guide compiles, as SUSHI compiles it. (Any diagnostic used to stop it, so a
+  ;; profile with a display in a pattern, or one of the notes about HL7's validator, wrote no
+  ;; file at all.)
   (unless (null? (project-diagnostics p))
     (emit-diagnostics (project-diagnostics p) #:format fmt
                       #:text-of (lambda (s) (and s (hash-ref (project-texts p) s #f))))
-    (exit 1))
+    (when (for/or ([d (in-list (project-diagnostics p))]) (eq? (diagnostic-severity d) 'error))
+      (exit 1)))
   (define artifacts (project-artifacts p))
   (when pack
     (define cfg (project-config p))
