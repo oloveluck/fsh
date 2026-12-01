@@ -28,7 +28,7 @@
          (only-in fhirpath/parser/parse parse-fhirpath)
          (only-in fhirpath/reference-notes reference-notes)
          (only-in fhir/serialize/jsexpr-util drop-false)
-         (only-in fhir/sd/sd-index resolve-sd-raw sd-index-available? sd-context)
+         (only-in fhir/sd/sd-index resolve-sd-raw resolve-canonical-raw sd-index-available? sd-context)
          (only-in fhir/sd/logical register-structure-definition!)
          "context.rkt"
          "instance.rkt"
@@ -73,8 +73,61 @@
 ;; plus every rule-level diagnostic (fhir/diagnostic) — accumulated, compilation continues past them
 (define (compile-doc/diagnostics entities)
   (define found (box '()))
-  (define-values (out errors) (parameterize ([current-rule-diagnostics found]) (compile-doc/errors entities)))
+  (define-values (out errors)
+    (parameterize ([current-rule-diagnostics found])
+      (define-values (out errors) (compile-doc/errors entities))
+      (judged-otherwise! entities out)
+      (values out errors)))
   (values out errors (reverse (unbox found))))
+;; judged-otherwise! : entities resources -> void   two things a profile may say that compile here
+;; and that HL7's validator does not take (fhir-examples' experiment N2: each cost a guide its
+;; records and this check said nothing). Warnings at the profile, read off what was compiled:
+;;   - a maximum above the base type's (`* component[doses].valueInteger 0..28`, a range written
+;;     as a cardinality: "derived max (28) cannot be greater than the base max (1)");
+;;   - an element of type `code` bound (required) to a value set of this guide that takes codes
+;;     from a code system nothing here defines: a bare code names no system, the validator works
+;;     it out from the code system, and without one refuses every code.
+(define (judged-otherwise! entities out)
+  (when (and (current-rule-diagnostics) (sd-index-available?))
+    (define (of-kind kind) (for/list ([r (in-list out)] #:when (and (hash? r) (equal? (hash-ref r 'resourceType #f) kind))) r))
+    (define value-sets (for/hash ([vs (in-list (of-kind "ValueSet"))] #:when (hash-ref vs 'url #f)) (values (hash-ref vs 'url) vs)))
+    (define code-systems (for/hash ([cs (in-list (of-kind "CodeSystem"))] #:when (hash-ref cs 'url #f)) (values (hash-ref cs 'url) #t)))
+    (define (defined? system)
+      (or (hash-ref code-systems system #f)
+          (with-handlers ([exn:fail? (lambda (_) #f)]) (and (resolve-canonical-raw "CodeSystem" system) #t))))
+    (for ([sd (in-list (of-kind "StructureDefinition"))]
+          #:when (equal? (hash-ref sd 'derivation #f) "constraint"))
+      (define e (for/first ([x (in-list entities)] #:when (and (fsh-profile? x) (equal? (entity-name x) (hash-ref sd 'name #f)))) x))
+      (define type (hash-ref sd 'type #f))
+      (when (and e (string? type) (type-registered? (string->symbol type)))
+        (for ([el (in-list (hash-ref (hash-ref sd 'differential (hash)) 'element '()))])
+          (define path (hash-ref el 'path ""))
+          (define rel (let ([m (regexp-match #px"^[^.]+[.](.*)$" path)]) (and m (cadr m))))
+          (define base (and rel (base-element-of type rel)))
+          ;; the element as an FSH path names it (`component[doses].value[x]`)
+          (define shown (regexp-replace* #rx":([^.]+)" (let ([m (regexp-match #px"^[^.]+[.](.*)$" (hash-ref el 'id ""))]) (if m (cadr m) path)) "[\\1]"))
+          ;; a maximum above the base's
+          (let ([mx (string->number (format "~a" (hash-ref el 'max "")))]
+                [bmx (and base (string->number (format "~a" (hash-ref base 'max ""))))])
+            (when (and mx bmx (> mx bmx))
+              (rule-diagnostic! e (entity-label e) #:severity 'warning
+                                (format "`~a` is given a maximum of ~a, and ~a.~a holds at most ~a: a validator refuses the profile (HL7's: \"derived max (~a) cannot be greater than the base max (~a)\") and then does not hold records to this element. A cardinality counts values; for the range of a number write `* ~a ^minValueInteger = …` and `^maxValueInteger = …` (or `…Decimal`), or an invariant"
+                                        shown mx type rel bmx mx bmx shown))))
+          ;; a code bound to a value set whose code system nothing defines
+          (let* ([b (hash-ref el 'binding #f)]
+                 [url (and (hash? b) (equal? (hash-ref b 'strength #f) "required")
+                           (let ([u (hash-ref b 'valueSet #f)]) (and (string? u) (car (string-split u "|")))))]
+                 [vs (and url (hash-ref value-sets url #f))]
+                 [codes (let ([ts (hash-ref el 'type #f)])
+                          (if (list? ts)
+                              (for/list ([t (in-list ts)]) (hash-ref t 'code #f))
+                              (if base (for/list ([t (in-list (hash-ref base 'type '()))]) (hash-ref t 'code #f)) '())))])
+            (when (and vs (equal? codes '("code")))
+              (for ([inc (in-list (let ([c (hash-ref vs 'compose #f)]) (if (hash? c) (hash-ref c 'include '()) '())))]
+                    #:when (and (hash? inc) (string? (hash-ref inc 'system #f)) (not (defined? (hash-ref inc 'system)))))
+                (rule-diagnostic! e (entity-label e) #:severity 'warning
+                                  (format "`~a` is a `code`, bound to ~a, which takes codes from ~a: nothing here defines that code system (not this guide, not its packages). A `code` names no system, so a validator works it out from the code system, and without one HL7's refuses every code (\"The System URI could not be determined for the code …\"). Define the code system in this guide, or use the url of one FHIR defines"
+                                          shown (hash-ref vs 'name url) (hash-ref inc 'system)))))))))))
 ;; current-invariant-names : (parameter (hash name -> any))   the Invariants of the document being compiled
 (define current-invariant-names (make-parameter (hash)))
 ;; expression-notes : (or/c #f hash) -> (listof string)   what is to be said of an Invariant's

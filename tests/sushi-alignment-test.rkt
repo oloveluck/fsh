@@ -186,4 +186,33 @@
      (define exts (hash-ref (named rs "p") 'extension))
      (check-equal? (length exts) 2 "one ward, one bed")
      (check-equal? (for/list ([e (in-list exts)]) (or (hash-ref e 'valueString #f) (hash-ref e 'valueInteger #f)))
-                   '("4A" 4) "the later value replaces the earlier, in the slice's place"))])
+                   '("4A" 4) "the later value replaces the earlier, in the slice's place"))
+
+   ;; SUSHI 3.21.1, run on these two profiles (fhir-examples' experiment N2: the slice was written
+   ;; bare and the choice without its slicing, and HL7's validator could not place the children:
+   ;; "No match found for … in the generated snapshot")
+   (test-case "a rule below a typed choice writes the choice's slicing and the typed slice"
+     (define rs (compiled "Profile: D" "Parent: ServiceRequest"
+                          "* quantityQuantity.value ^maxValueDecimal = 30"
+                          ""
+                          "Profile: H" "Parent: Observation"
+                          "* component ^slicing.discriminator.type = #pattern"
+                          "* component ^slicing.discriminator.path = \"code\""
+                          "* component ^slicing.rules = #open"
+                          "* component contains hemoglobin 1..1"
+                          "* component[hemoglobin].code = http://loinc.org#718-7"
+                          "* component[hemoglobin].valueQuantity.code = #g/dL"))
+     (define type-slicing (hasheq 'discriminator (list (hasheq 'type "type" 'path "$this")) 'ordered #f 'rules "open"))
+     (define d (named rs "D"))
+     (check-equal? (ids d) '("ServiceRequest.quantity[x]" "ServiceRequest.quantity[x]:quantityQuantity"
+                             "ServiceRequest.quantity[x]:quantityQuantity.value"))
+     (check-equal? (hash-ref (element d "ServiceRequest.quantity[x]") 'slicing) type-slicing)
+     (check-equal? (element d "ServiceRequest.quantity[x]:quantityQuantity")
+                   (hasheq 'id "ServiceRequest.quantity[x]:quantityQuantity" 'path "ServiceRequest.quantity[x]"
+                           'sliceName "quantityQuantity" 'min 0 'max "1" 'type (list (hasheq 'code "Quantity"))))
+     (define h (named rs "H"))
+     (check-equal? (hash-ref (element h "Observation.component:hemoglobin.value[x]") 'slicing) type-slicing)
+     (check-equal? (element h "Observation.component:hemoglobin.value[x]:valueQuantity")
+                   (hasheq 'id "Observation.component:hemoglobin.value[x]:valueQuantity" 'path "Observation.component.value[x]"
+                           'sliceName "valueQuantity" 'min 0 'max "1" 'type (list (hasheq 'code "Quantity"))))
+     (check-equal? (hash-ref (element h "Observation.component:hemoglobin.value[x]:valueQuantity.code") 'patternCode) "g/dL"))])

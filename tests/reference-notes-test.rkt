@@ -82,4 +82,42 @@
                                            "* component ^slicing.rules = #open"
                                            "* component contains weight 0..1"
                                            "* component[weight].code = http://loinc.org#29463-7"))
+                '())
+
+  ;; ---- fhir-examples' experiment N2: two more things that compile here and HL7's validator
+  ;; does not take ----
+  ;; a range written as a cardinality: a maximum above the base type's
+  (let ([ns (apply notes (profile-with "* value[x] only integer" "* valueInteger 0..28"))])
+    (check-equal? (map car ns) '(warning))
+    (check-regexp-match #rx"`value\\[x\\]` is given a maximum of 28, and Observation.value\\[x\\] holds at most 1.*maxValueInteger" (caddar ns)))
+  (check-equal? (apply notes (profile-with "* value[x] only integer" "* valueInteger 1..1" "* category 1..3")) '())
+  ;; a `code` bound to a value set of codes from a code system nothing defines
+  (let ([ns (notes "ValueSet: SeverityVS" "Id: issue-severity"
+                   "* http://hl7.org/fhir/DetectedIssue-severity#high"
+                   "* http://hl7.org/fhir/DetectedIssue-severity#low"
+                   ""
+                   "Profile: Problem" "Parent: DetectedIssue"
+                   "* severity from SeverityVS (required)")])
+    (check-equal? (map car ns) '(warning))
+    (check-regexp-match #rx"`severity` is a `code`, bound to SeverityVS, which takes codes from http://hl7.org/fhir/DetectedIssue-severity: nothing here defines"
+                        (caddar ns)))
+  ;; the code system FHIR defines, and one this guide defines: nothing is said; nor of a
+  ;; CodeableConcept, whose codings name their system
+  (check-equal? (notes "ValueSet: SeverityVS" "Id: issue-severity"
+                       "* http://hl7.org/fhir/detectedissue-severity#high"
+                       ""
+                       "Profile: Problem" "Parent: DetectedIssue"
+                       "* severity from SeverityVS (required)")
+                '())
+  (check-equal? (notes "CodeSystem: Grades" "Id: grades" "* #high" "* #low"
+                       ""
+                       "ValueSet: GradeVS" "Id: grade-vs" "* include codes from system Grades"
+                       ""
+                       "Profile: Problem" "Parent: DetectedIssue"
+                       "* severity from GradeVS (required)")
+                '())
+  (check-equal? (notes "ValueSet: KindVS" "Id: kind-vs" "* http://example.org/nowhere#a"
+                       ""
+                       "Profile: Problem" "Parent: DetectedIssue"
+                       "* code from KindVS (required)")
                 '()))

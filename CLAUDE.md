@@ -1044,3 +1044,34 @@ WARNING — the guide compiles, as SUSHI compiles it — with a case in
 guide.md has "Writing a guide that HL7's validator will judge" (an invariant answers true or it
 fails; `$this` on a primitive; the notes above; a filter-made value set bound to a `code`, which
 is not checked here). The validator's side is in the main repo's CLAUDE.md. Tests 884 -> 897.
+
+## What N2 found: a typed choice's children, and two silences of the check (2026-12-01)
+fhir-examples' value experiment N2 (the new-guide experiment on four use cases nobody had seen:
+FSH with this toolkit 97.2% of held-out records right, JSON with HL7's validator 99.6%). Of the
+twelve FSH stages whose own resources HL7's validator faulted, `raco fsh check` had passed every
+one. What changed, each with a test:
+- **A rule below a typed choice writes the choice's slicing and the typed slice** (sd.rkt
+  `fold-sd-rules`): `* valueQuantity.code = #g/dL` (and `* component[hb].valueQuantity.code`,
+  `* quantityQuantity.value ^maxValueDecimal = 30`) compiled to a bare `{sliceName}` at
+  `value[x]:valueQuantity` with no slicing on `value[x]`; only a rule ON the typed path wrote
+  them. SUSHI 3.21.1 (run on the same two profiles) writes `value[x]` with the type slicing and
+  the slice with `min 0`, the base's max and its type, and HL7's validator could not place the
+  children of ours ("No match found for … in the generated snapshot"), so it held no record to
+  them. `tests/sushi-alignment-test.rkt`. Every corpus floor where it was (IPS 109, mCODE 345,
+  Plan-Net 104, HRex 46, Genomics 136 exact; GoFSH 117 and 348).
+- **Two warnings at the profile** (compile.rkt `judged-otherwise!`, read off the compiled
+  resources after the document compiles; `tests/reference-notes-test.rkt`): a maximum above the
+  base type's (`* component[doses].valueInteger 0..28`, a range written as a cardinality — HL7's
+  validator: "derived max (28) cannot be greater than the base max (1)"), with the
+  `^minValueInteger`/`^maxValueInteger` to write; and an element of type `code` bound (required)
+  to a value set of the guide that takes codes from a code system nothing defines (not the guide,
+  not its packages: `resolve-canonical-raw`) — HL7's validator cannot work out a bare code's
+  system and refuses every code (75 of the FSH route's 229 wrong verdicts in N2, one lineage).
+- guide.md, "Writing a guide that HL7's validator will judge": those two; `only Reference(X)` is
+  not held against a record by either validator, and the invariant on the reference's text that
+  is (101 of the 229); FSH says what changes, so a required element needs its `1..1` where the
+  base has `0..1` (Observation.subject: seven of eight lineages left it out, no JSON lineage
+  did); an Invariant must not take one of FHIR's own keys (`ref-1`, `obs-3`: not checked here).
+Named, not done: a check for an Invariant named like one of FHIR's own constraints (the keys
+are spread over every core definition); a note at `only Reference(X)` itself (it would fire on
+every published guide).

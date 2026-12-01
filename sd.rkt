@@ -380,13 +380,19 @@
       (let-values ([(id path slice) (if (string? p) (element-loc base-type p) (values #f #f #f))])
         (if id (narrowed-choice elems id path slice parent-element) (values id path slice))))
     (define-values (elems* order*)
-      (if (and rid (regexp-match? #px"\\[x\\]:[^.]+$" rid))
+      (if (and rid (regexp-match? #px"\\[x\\]:" rid))
           (let-values ([(e o) (ensure-choice-parents elems order rid)])
-            ;; a type slice SUSHI creates restricts the choice to that one type: min 0, the base max
-            (if (hash-has-key? e rid)
-                (values e o)
-                (upd e o rid rpath rslice
-                     (lambda (h) (choice-slice-defaults h base-type rpath rslice)))))
+            ;; a type slice SUSHI creates restricts the choice to that one type: min 0, the base
+            ;; max. Also for a rule that goes BELOW the slice (`valueQuantity.system = …`): the
+            ;; slice was written bare and the choice without its slicing, and HL7's validator
+            ;; could not place the children ("No match found for … in the generated snapshot").
+            (for/fold ([e e] [o o]) ([m (in-list (regexp-match-positions* #px"\\[x\\]:[^.]+" rid))])
+              (define sid (substring rid 0 (cdr m)))
+              (cond [(hash-has-key? e sid) (values e o)]
+                    [else
+                     (define spath (regexp-replace* #px":[^.]+" sid ""))
+                     (define sslice (cadr (regexp-match #rx":([^.:]+)$" sid)))
+                     (upd e o sid spath sslice (lambda (h) (choice-slice-defaults h base-type spath sslice)))])))
           (values elems order)))
     (let ([elems elems*] [order order*])
     (match r

@@ -192,3 +192,24 @@ record in eight to the reference):
 - Not checked here, and refused by HL7's validator run without a terminology server: a value set
   made by a filter (`include codes from system X where …`) bound to an element of type `code`.
   List the codes.
+- `` `severity` is a `code`, bound to SeverityVS, which takes codes from <url>: nothing here
+  defines that code system ``: a `code` names no system, so HL7's validator works it out from the
+  code system and, without one, refuses every code. Define the `CodeSystem` in the guide, or use
+  the url FHIR gives (FHIR's own are lower case: `http://hl7.org/fhir/detectedissue-severity`).
+- `` `component[doses].value[x]` is given a maximum of 28, and Observation.component.value[x] holds
+  at most 1 ``: `* valueInteger 0..28` is a cardinality (how many values), not a range. The range
+  of a number is `* valueInteger ^minValueInteger = 0` and `* valueInteger ^maxValueInteger = 28`
+  (`…Decimal`, `…Quantity`, `…Date`): both ends are held, here and by HL7's validator.
+- **`only Reference(Patient)` is not held against a record.** It says what the reference may
+  point to; a validator given the record alone (HL7's, and this one) does not read the reference's
+  text against it, so `"subject": {"reference": "Group/g1"}` passes. To refuse it, say it of the
+  text: `Invariant: subject-is-patient`, `Expression: "reference.exists() implies
+  reference.startsWith('Patient/')"`, `Severity: #error`, and `* subject obeys subject-is-patient`.
+- **FSH says what changes, so know what the base says.** `* subject only Reference(Patient)` does
+  not make `subject` required: it is `1..1` in Procedure and ServiceRequest and `0..1` in
+  Observation. When a requirement says "required", write the cardinality (`* subject 1..1`).
+- An Invariant's name is its key in the profile: do not take one of FHIR's own (`ref-1`, `obs-3`,
+  `dom-6`, `ele-1`): HL7's validator faults the profile ("The constraint key 'ref-1' already
+  exists … with a different expression"). Not checked here.
+- An extension is refused where its `Context:` does not allow it (`Context: Observation.component`
+  and the extension on the Observation itself), here and by HL7's validator.
