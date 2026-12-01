@@ -18,13 +18,15 @@
 (require racket/match
          racket/string
          racket/contract racket/set (only-in json jsexpr->string)
-         (only-in racket/list append-map last filter-map remove-duplicates)
+         (only-in racket/list append-map last filter-map remove-duplicates take)
          "parser/ast.rkt"
          "parser/path.rkt"
          (only-in "parser/parse.rkt" parse-fsh-doc)
          (only-in fhir/diagnostic diagnostic diagnostic? diagnostic-message attached-loc attach-loc!)
          (only-in fhir/model/registry type-registered?)
          (only-in fhir/suggest did-you-mean)
+         (only-in fhirpath/parser/parse parse-fhirpath)
+         (only-in fhirpath/reference-notes reference-notes)
          (only-in fhir/serialize/jsexpr-util drop-false)
          (only-in fhir/sd/sd-index resolve-sd-raw sd-index-available? sd-context)
          (only-in fhir/sd/logical register-structure-definition!)
@@ -75,6 +77,16 @@
   (values out errors (reverse (unbox found))))
 ;; current-invariant-names : (parameter (hash name -> any))   the Invariants of the document being compiled
 (define current-invariant-names (make-parameter (hash)))
+;; expression-notes : (or/c #f hash) -> (listof string)   what is to be said of an Invariant's
+;; expression where it is applied: that it is no FHIRPath (the compiler writes it as it stands, and
+;; a validator then fails the constraint for every record), and where HL7's validator is known to
+;; read it otherwise than the specification (fhirpath/reference-notes)
+(define (expression-notes invariant)
+  (define text (and (hash? invariant) (hash-ref invariant 'expression #f)))
+  (cond [(not (string? text)) '()]
+        [(with-handlers ([exn:fail? (lambda (e) (exn-message e))]) (parse-fhirpath text) #f)
+         => (lambda (why) (list (format "its expression is not FHIRPath (~a)" (car (string-split why "\n")))))]
+        [else (reference-notes text)]))
 ;; rule-diagnostic! : rule label message [#:severity] -> void   a problem at the rule, when collected
 (define (rule-diagnostic! rule entity-label msg #:severity [severity 'error])
   (define b (current-rule-diagnostics))
@@ -351,6 +363,53 @@
         (cond [(not rules) (problem ".rules: Missing required value")]
               [(not (member rules '("closed" "open" "openAtEnd")))
                (problem ".rules: Invalid value: #~a. Value must be one of #closed, #open, #openAtEnd" rules)])))))
+;; slice-value-checks! : entity StructureDefinition -> void   a slice told by a value BESIDE its
+;; discriminator: `component` sliced by `code` and `* component[weight].code.coding.code = #29463-7`
+;; (below it), or sliced by `code.coding.code` and `* component[weight].code = $loinc#29463-7`
+;; (above it). The slice says nothing AT the discriminator, so a validator cannot tell its
+;; entries: HL7's refuses every record of the profile ("Slicing cannot be evaluated … the
+;; discriminator [code] does not have fixed value, binding or existence assertions"). A warning at
+;; the profile, with what to write. Read off the compiled differential: a sliced element that
+;; states value or pattern discriminators, each of its slices, the element at the discriminator's
+;; path and those below and above it.
+(define (slice-value-checks! e sd)
+  (when (and (current-rule-diagnostics) (hash? sd))
+    (define elements (hash-ref (hash-ref sd 'differential (hash)) 'element '()))
+    (define (value-of el) (for/or ([k (in-list (hash-keys el))]) (regexp-match? #rx"^(fixed|pattern)[A-Z]" (symbol->string k))))
+    (define (told? el)
+      (or (value-of el)
+          (let ([b (hash-ref el 'binding #f)]) (and (hash? b) (equal? (hash-ref b 'strength #f) "required")))))
+    (define (element-at id) (for/first ([x (in-list elements)] #:when (equal? (hash-ref x 'id #f) id)) x))
+    (for* ([el (in-list elements)]
+           [slicing (in-value (hash-ref el 'slicing #f))] #:when (hash? slicing)
+           [d (in-list (let ([ds (hash-ref slicing 'discriminator '())]) (if (list? ds) ds '())))]
+           #:when (and (hash? d) (member (hash-ref d 'type #f) '("value" "pattern")))
+           [dp (in-value (hash-ref d 'path #f))] #:when (and (string? dp) (not (member dp '("$this" "url"))))
+           [sl (in-list elements)]
+           #:when (and (hash-ref sl 'sliceName #f)
+                       (equal? (hash-ref sl 'id #f) (format "~a:~a" (hash-ref el 'id "") (hash-ref sl 'sliceName))))
+           [at (in-value (format "~a.~a" (hash-ref sl 'id) dp))]
+           #:unless (let ([on (element-at at)]) (and on (told? on))))
+      (define leaf (let ([m (regexp-match #px"[.]([^.]+)$" (hash-ref el 'id ""))]) (if m (cadr m) (hash-ref el 'id ""))))
+      (define name (hash-ref sl 'sliceName))
+      (define below
+        (for/first ([x (in-list elements)]
+                    #:when (and (string-prefix? (hash-ref x 'id "") (string-append at ".")) (value-of x)))
+          (substring (hash-ref x 'id) (add1 (string-length (hash-ref sl 'id))))))
+      (define above
+        (let ([steps (string-split dp ".")])
+          (for/first ([n (in-range 1 (length steps))]
+                      #:when (let ([x (element-at (format "~a.~a" (hash-ref sl 'id) (string-join (take steps n) ".")))])
+                               (and x (value-of x))))
+            (string-join (take steps n) "."))))
+      (define (warn! where what-to-do)
+        (rule-diagnostic! e (entity-label e) #:severity 'warning
+                          (format "slice `~a[~a]` is told by `~a`, and its value is given ~a: a validator cannot tell the slice's entries (HL7's refuses every record: \"Slicing cannot be evaluated\"). ~a"
+                                  leaf name dp where what-to-do)))
+      (cond [below (warn! (format "below it, at `~a`" below)
+                          (format "Give the value on `~a` itself: `* ~a[~a].~a = <system>#<code>`" dp leaf name dp))]
+            [above (warn! (format "above it, on `~a`" above)
+                          (format "Slice by `~a`: `* ~a ^slicing.discriminator.path = \"~a\"`" above leaf above))]))))
 ;; added-element-checks! : entity -> void   an element a logical model or custom resource adds
 ;; under a parent it never added (`* 35.79 1..1 boolean` with no `* 35`; SUSHI: "The element or
 ;; path you referenced does not exist"). Decided only for a model with no Parent of its own (a
@@ -397,7 +456,10 @@
         [(rule-obeys _ invs)
          (for ([i (in-list invs)] #:when (and (string? i) (not (hash-ref (current-invariant-names) i #f))))
            (rule-diagnostic! r label (format "invariant `~a` not found: no Invariant of that name is in the project~a"
-                                             i (did-you-mean i (hash-keys (current-invariant-names))))))]
+                                             i (did-you-mean i (hash-keys (current-invariant-names))))))
+         (for* ([i (in-list invs)] #:when (string? i)
+                [note (in-list (expression-notes (hash-ref (current-invariant-names) i #f)))])
+           (rule-diagnostic! r label (format "invariant `~a`: ~a" i note) #:severity 'warning))]
         [(rule-contains (? extension-rule-path? p) items)
          #:when profile?
          (for ([it (in-list items)] #:unless (contains-item-named-as it))
@@ -848,6 +910,7 @@
     [(or (fsh-profile? e) (fsh-extension? e))
      (define sd (compile-profile e invariants))
      (slicing-checks! e sd)
+     (slice-value-checks! e sd)
      sd]
     [(or (fsh-logical? e) (fsh-resource? e)) (compile-logical-resource e)]
     [else #f]))

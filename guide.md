@@ -163,3 +163,32 @@ uses its value sets, a VCL file is a value set beside it.
   uses a type the slice's `only` rule excludes. The error sits on the instance rule that wrote the
   entry and names the slice's rule in the profile.
 - `fsh parse error: unexpected sequence `#``: a `#` comment; FSH comments are `//`.
+
+### Writing a guide that HL7's validator will judge
+
+A guide is checked here and judged, nearly everywhere, by HL7's validator. Where the two would
+differ, the check says so (each of these was measured: guides written without them lost one
+record in eight to the reference):
+
+- **An invariant answers true, or it fails.** `Expression: "value > 0"` answers nothing of a
+  record without a value, and nothing counts as not met (`… (the expression gave no answer, which
+  counts as not met)`). Write what you mean: `value.exists() implies value > 0`. An expression that
+  fails when evaluated (a text function asked of a date, several values given to a function of
+  one) is not met either, and says why.
+- **On a primitive element, the value is `$this`.** `* valueQuantity.value obeys in-range` with
+  `Expression: "$this > 0 and $this <= 100"`: the focus is the number, and `value` of it is nothing.
+- `` invariant `x`: HL7's validator misreads a negative number that `and`, `or`, `xor` or `implies`
+  follows ``: put each comparison in brackets, `(v >= -0.3) and (v <= 1.0)`.
+- `` invariant `x`: HL7's validator has no `toDate()` ``: compare the values as they are.
+- `` invariant `x`: its expression is not FHIRPath ``: a validator fails such a constraint for
+  every record.
+- `` slice `component[weight]` is told by `code`, and its value is given below it, at
+  `code.coding.code` ``: a slice is told by the value on its discriminator's own element. With
+  `^slicing.discriminator.path = "code"`, write `* component[weight].code = $loinc#29463-7` (a
+  pattern on `code`), not rules on `code.coding.code` or `code.coding.system`. A record of such a
+  profile is refused (`the slicing of `component` cannot be evaluated`), as HL7's validator refuses it.
+- What a slice says is held at every depth (`* component[weight].valueQuantity.system = $ucum`),
+  and an invariant on an element of a slice is evaluated on that slice's entries.
+- Not checked here, and refused by HL7's validator run without a terminology server: a value set
+  made by a filter (`include codes from system X where …`) bound to an element of type `code`.
+  List the codes.

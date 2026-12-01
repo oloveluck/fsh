@@ -1024,3 +1024,23 @@ parser: 43 ms of every process that reads FSH. And `types.rkt` (new: `r4?`, `typ
 `types-in-force`, `ensure-types!`, `typed-resources`, moved from module.rkt) is what a built
 module's `resources` loads: the version's types and the JSON reader, no compiler
 (`tests/kept-module-test.rkt` checks `fsh/compile` stays undeclared after `resources`).
+
+## What an author is told about the validator that will judge the guide (2026-11-30)
+fhir-examples' value experiment N: sixteen guides written by agents in FSH with this toolkit were
+right, by HL7's validator's verdict, on 86.9% of held-out records; the same guides written as JSON
+and checked with HL7's validator on 99.1%. On every record lost, this toolkit's check had said
+nothing. What `raco fsh check` (and every compile that collects diagnostics) now says, each a
+WARNING — the guide compiles, as SUSHI compiles it — with a case in
+`tests/reference-notes-test.rkt`:
+- **An Invariant's expression, at the `obeys` rule that applies it** (compile.rkt
+  `expression-notes`): it is no FHIRPath (the compiler wrote it as it stood; nothing looked);
+  or HL7's engine is measured to read it otherwise than the specification
+  (fhirpath/reference-notes: `toDate()`, a negative number before `and`/`or`).
+- **A slice whose value is given beside its discriminator** (`slice-value-checks!`, read off the
+  compiled differential, at the profile): `component` sliced by `code` with
+  `* component[weight].code.coding.code = #29463-7` (below it), or sliced by `code.coding.code`
+  with `* component[weight].code = $loinc#29463-7` (above it). HL7's validator refuses every
+  record of such a profile ("Slicing cannot be evaluated"); the message says what to write.
+guide.md has "Writing a guide that HL7's validator will judge" (an invariant answers true or it
+fails; `$this` on a primitive; the notes above; a filter-made value set bound to a `code`, which
+is not checked here). The validator's side is in the main repo's CLAUDE.md. Tests 884 -> 897.

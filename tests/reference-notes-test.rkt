@@ -1,0 +1,85 @@
+#lang racket/base
+
+;;; reference-notes-test.rkt — what a guide's author is told when the guide is checked, about the
+;;; validator the guide will be judged by.
+;;;
+;;; fhir-examples' value experiment N: sixteen guides written in FSH with this toolkit were right,
+;;; by HL7's validator's verdict, on 86.9% of records; the same guides written as JSON and checked
+;;; with HL7's validator on 99.1%. Four things an author wrote that this compiler took without a
+;;; word and HL7's validator refuses every record (or some) for:
+;;;   * an Invariant whose expression is no FHIRPath;
+;;;   * one that HL7's FHIRPath engine reads otherwise than the specification (`toDate()`, which it
+;;;     does not have; a negative number that `and`/`or` follows) — fhirpath/reference-notes;
+;;;   * a slice whose value is given BELOW its discriminator, or ABOVE it.
+;;; Each is a warning at the rule (the profile, for a slice): the guide still compiles, as SUSHI
+;;; compiles it.
+
+(require rackunit racket/list racket/string
+         (only-in fhir/r4/schemas)
+         (only-in fhir/spec-package spec-package-path)
+         (only-in fhir/sd/sd-index current-sd-packages)
+         (only-in fhir/diagnostic diagnostic-severity diagnostic-message diagnostic-loc loc-line)
+         (only-in fsh/parser/parse parse-fsh-doc)
+         (only-in fsh/compile compile-doc/diagnostics canonical-base fsh-fhir-version))
+
+(define r4-core (spec-package-path "hl7.fhir.r4.core.tgz" #:optional? #t))
+
+;; notes : string ... -> (listof (list severity line message))   the diagnostics of the FSH lines
+(define (notes . lines)
+  (parameterize ([current-sd-packages (list r4-core)] [fsh-fhir-version "4.0.1"] [canonical-base "http://example.org"])
+    (define-values (_out errors found)
+      (compile-doc/diagnostics (parse-fsh-doc (apply string-append (map (lambda (l) (string-append l "\n")) lines)))))
+    (check-equal? errors '() "the guide compiles")
+    (for/list ([d (in-list found)])
+      (list (diagnostic-severity d) (and (diagnostic-loc d) (loc-line (diagnostic-loc d))) (diagnostic-message d)))))
+
+(define (profile-with . rules)
+  (append (list "Profile: Reading" "Parent: Observation") rules))
+
+(when r4-core
+  ;; an invariant as its author should write it: nothing is said
+  (check-equal? (apply notes (append (profile-with "* obeys r-1")
+                                     (list "Invariant: r-1" "Description: \"in range\""
+                                           "Expression: \"value.exists() implies ((value.ofType(Quantity).value >= -0.3) and (value.ofType(Quantity).value <= 1.0))\""
+                                           "Severity: #error")))
+                '())
+  ;; a negative number that `and` follows: a warning at the rule that applies the invariant
+  (let ([ns (apply notes (append (profile-with "* obeys r-1")
+                                 (list "Invariant: r-1" "Description: \"in range\""
+                                       "Expression: \"value.ofType(Quantity).value >= -0.3 and value.ofType(Quantity).value <= 1.0\""
+                                       "Severity: #error")))])
+    (check-equal? (map car ns) '(warning))
+    (check-equal? (cadar ns) 3)
+    (check-regexp-match #rx"invariant `r-1`: HL7's validator misreads a negative number" (caddar ns)))
+  ;; a function HL7's engine does not have
+  (check-regexp-match #rx"invariant `r-2`: HL7's validator has no `toDate[(][)]`"
+                      (caddar (apply notes (append (profile-with "* obeys r-2")
+                                                   (list "Invariant: r-2" "Description: \"dated\""
+                                                         "Expression: \"effective.ofType(dateTime).toDate() <= today()\"" "Severity: #error")))))
+  ;; an expression that is no FHIRPath
+  (check-regexp-match #rx"invariant `r-3`: its expression is not FHIRPath"
+                      (caddar (apply notes (append (profile-with "* obeys r-3")
+                                                   (list "Invariant: r-3" "Description: \"x\"" "Expression: \"value >\"" "Severity: #error")))))
+  ;; a slice told by `code`, its value given below it
+  (let ([ns (apply notes (profile-with "* component ^slicing.discriminator.type = #value"
+                                       "* component ^slicing.discriminator.path = \"code\""
+                                       "* component ^slicing.rules = #open"
+                                       "* component contains weight 0..1"
+                                       "* component[weight].code.coding.code = #29463-7"))])
+    (check-equal? (map car ns) '(warning))
+    (check-regexp-match #rx"slice `component\\[weight\\]` is told by `code`, and its value is given below it, at `code.coding.code`.*Give the value on `code` itself: `\\* component\\[weight\\].code = <system>#<code>`"
+                        (caddar ns)))
+  ;; a slice told by `code.coding.code`, its value given above it
+  (let ([ns (apply notes (profile-with "* component ^slicing.discriminator.type = #value"
+                                       "* component ^slicing.discriminator.path = \"code.coding.code\""
+                                       "* component ^slicing.rules = #open"
+                                       "* component contains weight 0..1"
+                                       "* component[weight].code = http://loinc.org#29463-7"))])
+    (check-regexp-match #rx"is told by `code.coding.code`, and its value is given above it, on `code`.*Slice by `code`" (caddar ns)))
+  ;; told at its discriminator: nothing is said
+  (check-equal? (apply notes (profile-with "* component ^slicing.discriminator.type = #pattern"
+                                           "* component ^slicing.discriminator.path = \"code\""
+                                           "* component ^slicing.rules = #open"
+                                           "* component contains weight 0..1"
+                                           "* component[weight].code = http://loinc.org#29463-7"))
+                '()))
