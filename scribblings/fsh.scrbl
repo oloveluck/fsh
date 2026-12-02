@@ -476,7 +476,7 @@ fhirVersion: 4.0.1}|
       (list @tt{title} "a name for people")
       (list @tt{status} @elem{@tt{draft}, @tt{active} or @tt{retired}; your definitions carry it too})
       (list @tt{version} "the guide's version")
-      (list @tt{fhirVersion} @elem{which FHIR the project is written for: @tt{4.0.1} (R4) or @tt{5.0.0} (R5)})
+      (list @tt{fhirVersion} @elem{which FHIR the project is written for: @tt{4.0.1} (R4), @tt{5.0.0} (R5) or @tt{6.0.0-ballot4} (R6, still being balloted)})
       (list @tt{dependencies} "the published guides the project builds on, each with its version")
       (list @elem{@tt{license}, @tt{description}, @tt{publisher}} "carried into the package"))]
 
@@ -600,7 +600,7 @@ describes. See @hyperlink["https://oloveluck.github.io/fhir/fhir-server/index.ht
       (list @tt{raco fsh lab.fsh} "one file")
       (list @tt{raco fsh --decompile a.json b.json} "FHIR JSON to FSH, printed"))]
 
-Other options: @litchar{--fhir-version 4.0.1|5.0.0} and @litchar{--canonical <url>}, for a project
+Other options: @litchar{--fhir-version 4.0.1|5.0.0|6.0.0} and @litchar{--canonical <url>}, for a project
 without a guide file or to override it; @litchar{--format text|json|outcome}, how problems are
 reported. @tt{text} is for a person and goes to the error stream; @tt{json} and @tt{outcome} (a
 FHIR OperationOutcome) go to standard output for a program:
@@ -903,7 +903,7 @@ Run as a program, it prints the resources as indented JSON.
 @defmodule[fsh/compile]
 
 @defproc[(fsh->fhir [src string?]) (listof hash?)]{FSH source to its FHIR resources. With no FHIR
-version's types loaded, it loads R5's (R4's when @racket[fsh-fhir-version] says 4).}
+version's types loaded, it loads R5's (R4's when @racket[fsh-fhir-version] says 4, R6's when it says 6).}
 @defproc[(compile-doc [entities (listof struct?)]) (listof hash?)]{
 A parsed document: aliases resolved, rule sets expanded, each entity compiled. Raises on the first
 entity that fails.}
@@ -919,7 +919,7 @@ warning). Compilation continues past them.}
 @defproc[(instance-id [instance struct?]) string?]{An Instance entity's id: its @tt{Id:}, else an
 @c{* id = "…"} rule, else its name. The one definition compiling, checking and packing share.}
 @defproc[(rule-path-of [rule any/c]) (or/c string? #f)]{The element path a profile rule constrains.}
-@defparam[fsh-fhir-version version string?]{The FHIR version stamped on StructureDefinitions, @racket["5.0.0"] by default; @racket["4.0.1"] with the R4 tower registered compiles an R4 IG.}
+@defparam[fsh-fhir-version version string?]{The FHIR version stamped on StructureDefinitions, @racket["5.0.0"] by default; @racket["4.0.1"] with the R4 tower registered compiles an R4 IG, @racket["6.0.0-ballot4"] with R6's an R6 one.}
 @defparam[canonical-base url string?]{@racket["http://example.org"] by default.}
 @defparam[emit-snapshot? on? boolean?]{Also generate snapshots (needs the core package). Off by default.}
 

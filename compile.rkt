@@ -22,6 +22,7 @@
          "parser/ast.rkt"
          "parser/path.rkt"
          (only-in "parser/parse.rkt" parse-fsh-doc)
+         (only-in "types.rkt" types-module)
          (only-in fhir/diagnostic diagnostic diagnostic? diagnostic-message attached-loc attach-loc!)
          (only-in fhir/model/registry type-registered?)
          (only-in fhir/suggest did-you-mean)
@@ -61,7 +62,7 @@
 ;; the same text was "InstanceOf not found". A tower already loaded is left as it is.
 (define (fsh->fhir str)
   (unless (type-registered? 'Patient)
-    (dynamic-require (if (regexp-match? #rx"^4[.]" (fsh-fhir-version)) 'fhir/r4/schemas 'fhir/r5/schemas) #f))
+    (dynamic-require (types-module (fsh-fhir-version)) #f))
   (compile-doc (parse-fsh-doc str)))
 ;; compile a whole document: build alias/ruleset/profile tables, expand inserts, compile each entity
 ;; compile-doc : entities -> (listof jsexpr)   raises on the first entity that fails to compile

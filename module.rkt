@@ -20,7 +20,7 @@
 
 (require racket/contract
          (only-in racket/fasl s-exp->fasl fasl->s-exp)
-         (only-in "types.rkt" r4? ensure-types! types-in-force)
+         (only-in "types.rkt" core-package ensure-types! types-in-force)
          (only-in fhir/sd/sd-index current-sd-packages)
          (only-in fhir/spec-package spec-package-path)
          (only-in fhir/diagnostic diagnostic diagnostic? diagnostic-severity raise-diagnostic)
@@ -88,7 +88,7 @@
   (define packages
     (cond [given (append deps given)]
           [else
-           (define core (spec-package-path (if (r4? version) "hl7.fhir.r4.core.tgz" "hl7.fhir.r5.core.tgz") #:optional? #t))
+           (define core (core-package version))
            (append deps implicit (if core (list core) '()))]))
   (hash-ref! contexts packages (lambda () packages)))
 

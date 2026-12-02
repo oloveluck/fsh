@@ -16,6 +16,7 @@
 (require racket/contract racket/list racket/file racket/path racket/match racket/string
          (only-in fhir/sd/sd-index current-sd-packages)
          (only-in fhir/spec-package spec-package-path)
+         (only-in "types.rkt" types-module core-package)
          (only-in fhir/diagnostic diagnostic loc loc-source loc-line diagnostic-loc diagnostic-message)
          (only-in "compile.rkt" compile-doc/diagnostics entity-label emit-snapshot? canonical-base fsh-fhir-version instance-id)
          (only-in "context.rkt" fsh-config-status fsh-config-version)
@@ -108,14 +109,13 @@
   (define fhir-version (or fhir-version* (and cfg (ig-config-fhir-version cfg)) "5.0.0"))
   (define-values (dep-packages missing) (dependency-packages (if cfg (ig-config-dependencies cfg) '())))
   ;; one tower per process: register the one this compile targets
-  (define r4? (regexp-match? #rx"^4[.]" fhir-version))
   (define sd-packages
-    (let ([core (spec-package-path (if r4? "hl7.fhir.r4.core.tgz" "hl7.fhir.r5.core.tgz") #:optional? #t)])
+    (let ([core (core-package fhir-version)])
       ;; after the declared dependencies, the packages SUSHI loads implicitly (extensions,
       ;; terminology) when a copy is at hand, then core
       ;; #:packages — packages the caller puts in context (a workspace's), after the declared ones
       (append dep-packages extra-packages (implicit-packages fhir-version) (if core (list core) '()))))
-  (dynamic-require (if r4? 'fhir/r4/schemas 'fhir/r5/schemas) #f)
+  (dynamic-require (types-module fhir-version) #f)
   (define (given-with rx) (filter (lambda (f) (regexp-match? rx (path->string f))) (map (lambda (f) (if (path? f) f (string->path f))) given)))
   (define files (if given (given-with #rx"[.]fsh$") (fsh-files src)))
   (define mfiles (if given (given-with #rx"[.](map|fml)$") (map-files src)))

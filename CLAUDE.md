@@ -1081,3 +1081,19 @@ every published guide).
   fhir-examples' `./try` for the FSH route gave no verdict until every warning was gone. Errors
   still stop it. Found scoring N2's guides again with the warnings above: the one lineage they
   flag was "not compiled". `tests/cli-test.rkt`. Suite 909.
+
+## A project that states R6 is compiled as R6 (2026-12-02)
+The owner: "I also want to note that I can handle r4 r5 and r6?" Checked by running, FSH could not:
+a project whose `fhirVersion` is `6.0.0-ballot4` was compiled by R5's types against R5's core
+package, without a word (`types-of`: "4.x by R4's, anything else by R5's") — `Parent:
+InsuranceProduct`, a resource R6 has and R5 does not, was "not found". `types.rkt` is the one
+place a version is mapped: `types-of` ("R4" | "R5" | "R6"), `types-module` (`fhir/r4/schemas`,
+`fhir/r5/schemas`, `fhir/r6/types`), `core-package`; project.rkt, module.rkt and compile.rkt ask
+it. `types-in-force` knows R6's types by their specification url (build.fhir.org: a ballot has no
+release url). `raco fsh --fhir-version 6.0.0`. `tests/r6-test.rkt` (a process of its own): the
+R6-only resource as a Parent, an Instance of it, the StructureDefinition's `fhirVersion`, the
+example validated in R6 and one without its required element refused. The fhir repository's
+`fhir-server/tests/versions-test.rkt` writes the same small guide for R4, R5 and R6 and serves each.
+What is R4-or-not elsewhere (an Extension's type-characteristics, the ImplementationGuide's example
+elements) treats R6 as R5, which is what R6 writes. No published guide is written for R6 yet, so
+this is held by those two tests alone; every corpus floor where it was. Suite 915 -> 924.

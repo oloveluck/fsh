@@ -38,7 +38,7 @@ guide is what fhir-mcp serves as `learn://fsh`). This skill is the workflow arou
 
 ## Output
 - `raco fsh dir/ -o out/` — the resources as FHIR JSON files, one per resource (default
-  `dir/fsh-generated`). `--fhir-version 4.0.1|5.0.0`, `--canonical <url>` when there is no
+  `dir/fsh-generated`). `--fhir-version 4.0.1|5.0.0|6.0.0` (R6 is its fourth ballot), `--canonical <url>` when there is no
   sushi-config; `--snapshot` adds snapshots.
 - `raco fsh dir/ --pack out.tgz` — a FHIR NPM package (package.json from sushi-config.yaml,
   conformance resources in `package/`, examples in `package/example/`), servable by

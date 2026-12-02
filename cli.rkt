@@ -2,7 +2,7 @@
 
 ;;; cli.rkt — `raco fsh`: the command line for the FHIR Shorthand package.
 ;;;
-;;;   raco fsh <file.fsh | dir> [-o <outdir>] [--snapshot] [--canonical <url>] [--fhir-version 4.0.1|5.0.0]
+;;;   raco fsh <file.fsh | dir> [-o <outdir>] [--snapshot] [--canonical <url>] [--fhir-version 4.0.1|5.0.0|6.0.0]
 ;;;       compile one file, or every .fsh in a directory (SUSHI-style whole-project compile), to FHIR
 ;;;       JSON files named <resourceType>-<id>.json in <outdir> (default: ./fsh-generated next to the
 ;;;       input). --snapshot also emits StructureDefinition snapshots (needs the fhir-spec package).
@@ -11,7 +11,8 @@
 ;;;       --pack [out.tgz] also writes the FHIR NPM package (fsh/pack.rkt; default <id>-<version>.tgz):
 ;;;       package.json from sushi-config.yaml, conformance resources + #definition instances in
 ;;;       package/, other instances in package/example/ — loadable by `raco fhir-server serve-ig <tgz>`.
-;;;       --fhir-version picks the target (default 5.0.0): 4.0.1 compiles an R4 IG against the R4 tower.
+;;;       --fhir-version picks the target (default 5.0.0): 4.0.1 compiles an R4 IG against the R4 tower,
+;;;       6.0.0 an R6 one against the R6 ballot's.
 ;;;       A sushi-config.yaml beside the sources (or one/two levels up) supplies canonical, fhirVersion
 ;;;       and dependencies (packages located in fhir-spec as <id>-<version>.tgz); flags override it.
 ;;;   raco fsh --decompile <file.json>...   the reverse direction (GoFSH-style): print FSH text
@@ -108,7 +109,7 @@
   (exit (if (zero? errors) 0 1)))
 
 (define (usage [code 2])                             ; --help: stdout, exit 0
-  ((if (zero? code) printf eprintf) "usage: raco fsh <file.fsh | dir> [-o <outdir>] [--snapshot] [--canonical <url>] [--fhir-version 4.0.1|5.0.0] [--format text|json|outcome] [--pack [out.tgz]]\n       raco fsh --decompile <file.json>...\n       raco fsh check <dir> [--context <dir>]… [--capability <CapabilityStatement id>] [--format text|json|outcome]\n")
+  ((if (zero? code) printf eprintf) "usage: raco fsh <file.fsh | dir> [-o <outdir>] [--snapshot] [--canonical <url>] [--fhir-version 4.0.1|5.0.0|6.0.0] [--format text|json|outcome] [--pack [out.tgz]]\n       raco fsh --decompile <file.json>...\n       raco fsh check <dir> [--context <dir>]… [--capability <CapabilityStatement id>] [--format text|json|outcome]\n")
   (exit code))
 
 ;; ---- arguments ---------------------------------------------------------------------------------
