@@ -2,7 +2,7 @@
 
 ;;; cli.rkt — `raco fsh`: the command line for the FHIR Shorthand package.
 ;;;
-;;;   raco fsh <file.fsh | dir> [-o <outdir>] [--snapshot] [--canonical <url>] [--fhir-version 4.0.1|5.0.0|6.0.0]
+;;;   raco fsh <file.fsh | dir> [-o <outdir>] [--snapshot] [--canonical <url>] [--fhir-version 4.0.1|5.0.0|6.0.0-ballot4]
 ;;;       compile one file, or every .fsh in a directory (SUSHI-style whole-project compile), to FHIR
 ;;;       JSON files named <resourceType>-<id>.json in <outdir> (default: ./fsh-generated next to the
 ;;;       input). --snapshot also emits StructureDefinition snapshots (needs the fhir-spec package).
@@ -27,6 +27,9 @@
          (only-in fsh/ig-config ig-config-id ig-config-version read-ig-config ig-config-canonical)
          (only-in fsh/project find-config)
          (only-in fsh/decompile fhir->fsh)
+         (only-in fsh/types ensure-types!)
+         (only-in fhir/release release-of release-version fhir-version-list)
+         (only-in racket/string string-prefix?)
          (only-in racket/match match)
          (only-in fsh/check check-fsh-project check-report-diagnostics check-report-texts
                   check-report-examples check-report-invalid check-report-missing)
@@ -77,9 +80,14 @@
     (printf "fsh: wrote ~a artifact(s) to ~a\n" (length artifacts) outdir)))
 
 ;; decompile-files : (listof path-string) -> void   print one FSH document for the given FHIR JSON files
-(define (decompile-files files)
-  (dynamic-require 'fhir/r5/schemas #f)                 ; the decompiler reads element types from the tower
+;; The decompiler reads element types from the registered types, so the resources are read by ONE
+;; FHIR version: the one asked for, else the one the first resource says it is written for (a
+;; definition's `fhirVersion`), else R5.
+(define (decompile-files files [asked #f])
   (define jss (for/list ([f (in-list files)]) (call-with-input-file f read-json)))
+  (define stated (for/or ([j (in-list jss)])
+                   (let ([v (and (hash? j) (hash-ref j 'fhirVersion #f))]) (and (string? v) (release-of v) v))))
+  (ensure-types! (or asked stated "5.0.0"))
   (displayln (apply fhir->fsh jss)))
 
 ;; raco fsh check <dir> [--capability id]   compile, then validate every example against the
@@ -109,11 +117,11 @@
   (exit (if (zero? errors) 0 1)))
 
 (define (usage [code 2])                             ; --help: stdout, exit 0
-  ((if (zero? code) printf eprintf) "usage: raco fsh <file.fsh | dir> [-o <outdir>] [--snapshot] [--canonical <url>] [--fhir-version 4.0.1|5.0.0|6.0.0] [--format text|json|outcome] [--pack [out.tgz]]\n       raco fsh --decompile <file.json>...\n       raco fsh check <dir> [--context <dir>]… [--capability <CapabilityStatement id>] [--format text|json|outcome]\n")
+  ((if (zero? code) printf eprintf) "usage: raco fsh <file.fsh | dir> [-o <outdir>] [--snapshot] [--canonical <url>] [--fhir-version 4.0.1|5.0.0|6.0.0-ballot4] [--format text|json|outcome] [--pack [out.tgz]]\n       raco fsh --decompile <file.json>... [--fhir-version 4.0.1|5.0.0|6.0.0-ballot4]\n       raco fsh check <dir> [--context <dir>]… [--capability <CapabilityStatement id>] [--format text|json|outcome]\n")
   (exit code))
 
 ;; ---- arguments ---------------------------------------------------------------------------------
-;; A Command is one of: (list 'help) | (list 'usage) | (list 'decompile files)
+;; A Command is one of: (list 'help) | (list 'usage) | (list 'decompile files fhir-version)
 ;;   | (list 'check dir capability context)                      context: (listof dir)
 ;;   | (list 'compile src out snapshot? canonical fhir-version pack)   pack: #f | #t | "out.tgz"
 ;; parse-args : (listof string) -> Command   what the command line asks for; 'usage when it cannot be read
@@ -122,8 +130,27 @@
     [(list _ ... (or "-h" "--help") _ ...) '(help)]
     ['() '(usage)]
     [(cons "check" rest) (parse-check-args rest)]
-    [(cons "--decompile" files) (if (pair? files) (list 'decompile files) '(usage))]
+    [(cons "--decompile" rest) (parse-decompile-args rest)]
     [_ (parse-compile-args args)]))
+;; parse-decompile-args : (listof string) -> Command   `--decompile <file.json>… [--fhir-version v]`
+(define (parse-decompile-args args)
+  (let loop ([as args] [files '()] [fv #f])
+    (match as
+      ['() (if (pair? files) (list 'decompile (reverse files) fv) '(usage))]
+      [(list* "--fhir-version" v rest) (loop rest files v)]
+      [(list* (regexp #rx"^--") _) '(usage)]
+      [(list* f rest) (loop rest (cons f files) fv)])))
+;; asked-version : string | #f -> string | #f   `--fhir-version`'s value as the compiler takes it: a
+;; version as written ("4.0.1"), a release's own version for its name or for a version that is the
+;; start of it ("R6", "6.0.0": R6 is "6.0.0-ballot4"); a version this toolkit does not read is one
+;; line and exit 2 (it was compiled as R5 without a word)
+(define (asked-version v)
+  (define r (and v (release-of v)))
+  (cond [(not v) #f]
+        [(not r) (eprintf "fsh: --fhir-version takes ~a (got ~a)\n" fhir-version-list v) (exit 2)]
+        [(regexp-match? #rx"^[0-9]+[.][0-9]+[.][0-9]+" v)
+         (if (string-prefix? (release-version r) (string-append v "-")) (release-version r) v)]
+        [else (release-version r)]))
 ;; parse-check-args : (listof string) -> Command   `check <dir> [--context <dir>]… [--capability id]`
 ;; --context (repeatable): another folder whose definitions are in context, its instances and its
 ;; problems left out — examples meant to fail, checked against the project's profiles
@@ -170,10 +197,10 @@
   (match (parse-args args)
     ['(help) (usage 0)]
     ['(usage) (usage)]
-    [(list 'decompile files) (decompile-files files)]
+    [(list 'decompile files fv) (decompile-files files (asked-version fv))]
     [(list 'check dir capability context) (check-project (existing dir) capability fmt (map existing context))]
     [(list 'compile src out snapshot? canonical fv pack)
-     (compile-path src out snapshot? canonical fv #:format fmt #:pack pack)]))
+     (compile-path src out snapshot? canonical (asked-version fv) #:format fmt #:pack pack)]))
 
 (module+ test
   (require rackunit)
@@ -181,7 +208,12 @@
   (check-equal? (parse-args '()) '(usage))
   (check-equal? (parse-args '("x.fsh" "--help")) '(help))
   (check-equal? (parse-args '("--decompile")) '(usage))
-  (check-equal? (parse-args '("--decompile" "a.json" "b.json")) '(decompile ("a.json" "b.json")))
+  (check-equal? (parse-args '("--decompile" "a.json" "b.json")) '(decompile ("a.json" "b.json") #f))
+  (check-equal? (parse-args '("--decompile" "a.json" "--fhir-version" "4.0.1")) '(decompile ("a.json") "4.0.1"))
+  (check-equal? (parse-args '("--decompile" "--fhir-version" "4.0.1")) '(usage))
+  ;; a version as the compiler takes it: as written, or the release's own for a name or the ballot
+  (check-equal? (map asked-version '(#f "4.0.1" "4.3.0" "5.0.0" "6.0.0" "6.0.0-ballot4" "R6" "r4"))
+                '(#f "4.0.1" "4.3.0" "5.0.0" "6.0.0-ballot4" "6.0.0-ballot4" "6.0.0-ballot4" "4.0.1"))
   (check-equal? (parse-args '("check")) '(usage))
   (check-equal? (parse-args '("check" "ig" "--context" "a" "--capability" "cs" "--context" "b")) '(check "ig" "cs" ("a" "b")))
   (check-equal? (parse-args '("check" "ig" "extra")) '(usage))

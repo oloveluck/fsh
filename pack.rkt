@@ -11,6 +11,7 @@
 ;;; version, kind, type), as package tooling expects. Built entirely by this compiler — no SUSHI.
 
 (require racket/contract racket/file json file/tar
+         (only-in fhir/release release-of release-core)
          "ig-config.rkt")
 
 (provide (contract-out
@@ -26,12 +27,19 @@
     "PlanDefinition" "ActivityDefinition" "Questionnaire" "ExampleScenario" "TestScript"))
 (define (conformance-type? t) (and (member t conformance-types) #t))
 
-(define core-of (hash "4.0.1" "hl7.fhir.r4.core" "4.3.0" "hl7.fhir.r4b.core" "5.0.0" "hl7.fhir.r5.core"))
+;; core-of : fhir-version -> string   the core package a version's package depends on: the
+;; release's (R6's ballot is hl7.fhir.r6.core — it was written as R4's, for want of a row), and
+;; R4B's own for 4.3.0, which the registry publishes apart
+(define (core-of fv)
+  (define r (release-of fv))
+  (cond [(regexp-match? #rx"^4[.]3" fv) "hl7.fhir.r4b.core"]
+        [r (regexp-replace #rx"[.]tgz$" (release-core r) "")]
+        [else "hl7.fhir.r4.core"]))
 
 ;; package-json : ig-config -> jsexpr
 (define (package-json cfg)
   (define fv (or (ig-config-fhir-version cfg) "4.0.1"))
-  (define deps (for/fold ([h (hasheq (string->symbol (hash-ref core-of fv "hl7.fhir.r4.core")) fv)])
+  (define deps (for/fold ([h (hasheq (string->symbol (core-of fv)) fv)])
                          ([d (in-list (ig-config-dependencies cfg))])
                  (hash-set h (string->symbol (car d)) (cdr d))))
   (for/fold ([h (hasheq 'name (or (ig-config-id cfg) "fsh.generated")
@@ -103,6 +111,9 @@
                    (hasheq 'resourceType "intake" 'name "Ann")
                    (hasheq 'resourceType "Patient" 'id "p")
                    (hasheq 'resourceType "intake" 'name "Bob")))
+  ;; the core package a package of each FHIR version depends on
+  (check-equal? (map core-of '("4.0.1" "4.3.0" "5.0.0" "6.0.0-ballot4" "6.0.0"))
+                '("hl7.fhir.r4.core" "hl7.fhir.r4b.core" "hl7.fhir.r5.core" "hl7.fhir.r6.core" "hl7.fhir.r6.core"))
   (check-equal? (artifact-file-names as '("ann-intake" "bob-intake"))
                 '("StructureDefinition-intake.json" "intake-ann-intake.json" "Patient-p.json" "intake-bob-intake.json"))
   (check-equal? (artifact-file-names as)

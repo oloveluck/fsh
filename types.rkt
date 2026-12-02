@@ -10,8 +10,8 @@
 ;;; `resources` — the kept JSON as typed nodes — loads the types and the reader, not the compiler.
 
 (require racket/contract
-         (only-in fhir/model/registry type-spec-of fhir-spec-url)
-         (only-in fhir/spec-package spec-package-path)
+         (only-in fhir/release release-of release-name release-types release-core-package release-in-force
+                  load-release-types!)
          (only-in fhir/serialize/from-json from-json)
          (only-in fhir/result/result ok? ok-value))
 
@@ -36,26 +36,19 @@
   ;; node of the version's types (a resource that does not read stays JSON)
   [typed-resources (-> (listof hash?) string? list?)]))
 
-(define (r4? version) (regexp-match? #rx"^4[.]" version))
-(define (types-of version) (cond [(r4? version) "R4"] [(regexp-match? #rx"^6[.]" version) "R6"] [else "R5"]))
-(define (types-module version)
-  (case (types-of version) [("R4") 'fhir/r4/schemas] [("R6") 'fhir/r6/types] [else 'fhir/r5/schemas]))
-(define (core-package version)
-  (spec-package-path (case (types-of version) [("R4") "hl7.fhir.r4.core.tgz"] [("R6") "hl7.fhir.r6.core.tgz"] [else "hl7.fhir.r5.core.tgz"])
-                     #:optional? #t))
-;; A released version's types name their specification by its release (…/fhir/R4/patient.html);
-;; the R6 ballot's name the build (build.fhir.org), which no release does.
-(define (types-in-force)
-  (define spec (type-spec-of 'Patient))
-  (define url (and spec (fhir-spec-url spec)))
-  (cond [(not url) #f]
-        [(regexp-match #rx"/fhir/(R[0-9]+)/" url) => cadr]
-        [(regexp-match? #rx"^https?://build[.]fhir[.]org/" url) "R6"]
-        [else #f]))
+;; release-for : version -> Release   the release a version names — the foundation's one table
+;; (fhir/release: "4.0.1", "4.3.0", "6.0.0", "6.0.0-ballot4", "R6" …); a version that names none
+;; is compiled as R5, as a project that states none is
+(define (release-for version) (or (release-of version) (release-of "R5")))
+(define (r4? version) (equal? (types-of version) "R4"))
+(define (types-of version) (release-name (release-for version)))
+(define (types-module version) (release-types (release-for version)))
+(define (core-package version) (release-core-package (release-for version)))
+(define (types-in-force) (let ([r (release-in-force)]) (and r (release-name r))))
 (define (ensure-types! version)
   (define want (types-of version))
   (unless (equal? (types-in-force) want)
-    (dynamic-require (types-module version) #f))
+    (load-release-types! (release-for version)))
   (equal? (types-in-force) want))
 
 (define (typed-resources compiled version)

@@ -1097,3 +1097,12 @@ example validated in R6 and one without its required element refused. The fhir r
 What is R4-or-not elsewhere (an Extension's type-characteristics, the ImplementationGuide's example
 elements) treats R6 as R5, which is what R6 writes. No published guide is written for R6 yet, so
 this is held by those two tests alone; every corpus floor where it was. Suite 915 -> 924.
+
+
+## One table of versions (2026-12-02)
+The main repo's CLAUDE.md, "Every version from every route". `types.rkt` reads the foundation's
+`fhir/release` (its own patterns are gone). `raco fsh --fhir-version` takes a version, `6.0.0` or a
+release's name, and refuses one the toolkit does not read (`3.0.2` was compiled as R5 without a
+word; `asked-version` in cli.rkt). `raco fsh --decompile` reads by the version asked for, else the
+resource's own `fhirVersion`, else R5 (it read every resource by R5's types). `pack.rkt`'s
+`core-of`: a package for R6 depends on `hl7.fhir.r6.core` (it named R4's, for want of a row).
