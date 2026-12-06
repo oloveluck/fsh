@@ -1106,3 +1106,11 @@ release's name, and refuses one the toolkit does not read (`3.0.2` was compiled 
 word; `asked-version` in cli.rkt). `raco fsh --decompile` reads by the version asked for, else the
 resource's own `fhirVersion`, else R5 (it read every resource by R5's types). `pack.rkt`'s
 `core-of`: a package for R6 depends on `hl7.fhir.r6.core` (it named R4's, for want of a row).
+
+## A guide compiles faster for a change in the foundation (2026-12-06)
+Measured, not built here: `resolve.rkt` asks the foundation's `full-field-specs` at every step of
+every path it walks, and that list was rebuilt at each call. It is remembered per type there now
+(the main repo's CLAUDE.md, "A second pass"; found profiling the mapping language). In process,
+CPU time outside collection, the minimum of three compiles, three alternations of the memo off and
+on in one build: mCODE 4.0.0 961-1,128 -> 866-914 ms, IPS 2.0.1 511-572 -> 376-383 ms. No file
+of this package changed; every floor where it was.
