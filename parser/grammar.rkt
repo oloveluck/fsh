@@ -1,9 +1,15 @@
 #lang brag
 
-;; FSH grammar, ported from FSH.g4 (FHIR/sushi). The start rule is a single `entity`;
-;; parse.rkt pre-splits a document into entities at top-level declaration keywords and
-;; handles parameterized-RuleSet *definitions* separately (their body uses ANTLR token-set
-;; negation `~(...)`, which brag can't express).
+;; The PUBLISHED grammar of FSH: a port of FSH.g4 (FHIR/sushi, vendored beside this file) to brag.
+;; It is not what parses FSH: descent.rkt is, written by hand, and nothing a program runs loads this
+;; module. It is here to say what FSH text is in the notation the official grammar uses, and it is
+;; held to the parser by test (tests/descent-test.rkt): the parser brag builds from it gives, for
+;; every token list of the test, the tree descent.rkt gives, or refuses at the same token. A change
+;; to the language is made in both, and the test fails until they agree.
+;;
+;; The start rule is a single `entity`: parse.rkt splits a document into entities at the top-level
+;; declaration keywords, and takes parameterized-RuleSet *definitions* apart itself (their body is
+;; ANTLR token-set negation `~(...)`, which brag cannot express).
 ;;
 ;; Declaration keywords (Profile:, Parent:, …) and pure punctuation (*, =, :, ,, ->) are
 ;; hidden with `/` since the rule names carry their meaning; operator/flag/strength/boolean

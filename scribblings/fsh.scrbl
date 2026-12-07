@@ -872,9 +872,11 @@ this compiler never reports an error where SUSHI reports none.}
 trip.}
 @item{mCODE's examples, compiled and packed here, all validate against the profiles compiled here,
 as they do against the published package.}
-@item{FSH is read by a hand-written parser, for speed. The parser generated from the grammar
-(SUSHI's FSH.g4) is kept as the reference: it reports every syntax error, and a test requires both
-to read every guide above, SUSHI's test texts and thousands of generated ones to the same result.}]
+@item{FSH is read by a hand-written parser, for speed; it is the only parser that runs. The
+grammar (a port of SUSHI's FSH.g4) is kept as the published statement of what it reads: a test
+requires the parser generated from it to give the same tree, or to refuse the same token, for every
+guide above, SUSHI's test texts, thousands of generated and broken ones and every short sequence
+of tokens.}]
 
 The repository's @tt{TESTING.md} says what the remaining differences are and how to run the tests.
 To work on the compiler itself, install the packages from source with the repositories side by

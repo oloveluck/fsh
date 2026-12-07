@@ -5,8 +5,9 @@
 ;;; FSH is line-oriented and the ANTLR lexer uses pushMode/popMode. parser-tools/lex has no
 ;;; modes, so `tokenize` keeps a local mode-stack box and one `lexer` per ANTLR mode; the
 ;;; returned thunk dispatches on the stack top, and lexer actions mutate the stack (push/pop).
-;;; Named tokens carry symbol types matching the brag grammar's terminals (KW_PROFILE,
-;;; STRING, SEQUENCE, …). Structured tokens are ordered before SEQUENCE so same-length ties
+;;; Named tokens carry symbol types, the grammar's terminals (KW_PROFILE, STRING, SEQUENCE, …);
+;;; they are brag's token structs (brag/support), which the parser (descent.rkt) and the published
+;;; grammar's (grammar.rkt, in the tests) both read. Structured tokens are ordered before SEQUENCE so same-length ties
 ;;; resolve in their favor (matching ANTLR's longest-match + first-rule-wins).
 
 (require brag/support
@@ -20,7 +21,7 @@
 
 (provide
  (contract-out
-  [tokenize (-> input-port? any/c)]))   ; FSH source port -> a brag token thunk
+  [tokenize (-> input-port? any/c)]))   ; FSH source port -> a thunk that answers the next token
 
 ;; ---- shared character-class / fragment abbreviations ----------------
 (define-lex-abbrevs
@@ -90,7 +91,7 @@
 (define (tokenize ip)
   (port-count-lines! ip)
   ;; positioned : lexer-srcloc result -> token   the token with its line/column/position/span
-  ;; (brag reports parse errors at them; the token accessors downstream are unchanged)
+  ;; (a parse error is said at them; the token accessors downstream are unchanged)
   (define (positioned t)
     (cond [(srcloc-token? t)
            (define tok (srcloc-token-token t))

@@ -9,9 +9,10 @@ The CLI is `cli.rkt` (`raco fsh`); the conformance runner(s) live in `tests/` be
 ## FHIR Shorthand lang (`#lang fsh`, `fsh/`)
 A from-scratch FSH compiler (the SUSHI authoring DSL) built onto this repo's model. Layers: `parser/` (a `#lang brag` grammar + a stateful `br-parser-tools` lexer
 that emulates FSH's ANTLR pushMode/popMode via a mode-stack box + one lexer per mode; prefab AST with
-`lower-entity`; `path.rkt` sub-parses FSH paths; `parse.rkt` pre-splits a doc into entity chunks since
-brag's start rule is one `entity`; `descent.rkt` reads an entity by recursive descent, brag the rest —
-"Read by descent, held to the grammar" below), `resolve.rkt` (walks an FSH path against the R5 registry via
+`lower-entity`; `path.rkt` sub-parses FSH paths; `parse.rkt` pre-splits a doc into entity chunks;
+`descent.rkt` IS the parser, an entity read by recursive descent; the brag grammar publishes what it
+reads and is loaded by the tests alone — "The parser that runs is written by hand" at the end),
+`resolve.rkt` (walks an FSH path against the R5 registry via
 `model/introspect` `full-field-specs` → element type code / cardinality kind — for fixed/pattern key
 selection and Instance array nesting), `caret.rkt` (get/set at a caret path), `compile.rkt`
 (entity AST → **FHIR jsexpr**). Targets **R5** (`fhirVersion "5.0.0"`, canonical base default
@@ -694,6 +695,8 @@ files as the project does (`fsh-files`).
   left as they are: both are pinned by the corpora, neither was in the way.
 
 ## Read by descent, held to the grammar (2026-11-14)
+(Superseded on 2026-12-07, at the end of this file: descent.rkt reads every entity and refuses every
+text that is not FSH; brag reads nothing when a program runs.)
 The owner's rule: keep brag "for testing since it helps tie the implementation to the published
 antlr grammar". So `parser/grammar.rkt` (brag, ported from SUSHI's FSH.g4) stays the definition of
 FSH text and the reader of every error, and `parser/descent.rkt` reads it fast:
@@ -1147,3 +1150,80 @@ Every corpus floor where it was (IPS 109/111, mCODE 345/348, Plan-Net 104/105, H
 Genomics 136/137, GoFSH 117 and 348, importer 514/515, golden 22/22): no published guide's
 instance leans on the difference. fhir-examples' `examples/guide-language/fsh-examples/` writes
 the demo guide's diary in FSH, checked in the guide's context.
+
+## The parser that runs is written by hand; brag publishes the grammar (2026-12-07)
+The owner: "I want the actual parse to be based on the hand written one for performance. Antlr and
+brag are means as ways to publish the grammar and should be shown as equivalent to the faster
+parser", and of the other languages, "I want the same treatment". Until now descent.rkt only
+ACCEPTED: a header or rule with a mistake in it, and the rules the grammar reads two ways, went to
+brag's parser (loaded on first need), which made every error. Now:
+- **parser/descent.rkt is THE parser** (`descend-entity : tokens -> Datum | (refused at)`). It reads
+  every entity the grammar reads, and for anything else answers the token it refuses: the first no
+  FSH text could hold there, the end of the tokens counted as one, a rule that ends too soon
+  refusing the next rule's `*`. Each rule kind's reader refuses the token it stops at (`refuse!`);
+  the kinds of a rule are tried in the grammar's order, the first that reads all the tokens is the
+  rule, and when none does the token refused is the farthest any reached (`rule`,
+  `first-reading`). Two places need more than a token or two and try each reading: `* obeys …`
+  (`obeys` is a path too) and `from valueset A and system …` (`system` is a name too:
+  `vs-component-rule`).
+- **The forms once left to brag, by a stated rule** (measured first: what brag's parser answers
+  over generated instances; the file's header has them). A value: the earlier alternative. A rule
+  two kinds read: the kind the grammar lists first (`* ^x = v` a caretValueRule, `* insert R` an
+  insertRule, in a RuleSet `* #a "d"` a concept) — but in a RuleSet `* insert R(x)`, no path, is a
+  codeInsertRule (`param-insert?`): brag's parser answers that for every parameter list tried, it
+  is what such rules have been read as (an indented one takes the concept's codes above it), and
+  it is kept. ANTLR would take the sdRule's insertRule there.
+- **One form is NOT read as brag's parser reads it**: `codes from valueset A and system and where
+  and x`. The grammar reads it two ways (the names A, `system`, `where`, x; or the system `and`
+  filtered `where and x`). brag's parser answers the second when the names before `and system`
+  are ODD in number and the first when they are even (measured: one to ten names, five headers,
+  with and without include/exclude: 75 of 150). That is the order its parallel attempts finish, no
+  rule; the official grammar's loop `(KW_AND name)*` takes the names (ANTLR goes on with a loop
+  when both ways read), so the names are the reading, always. No guide, importer text or golden
+  text holds the form. The test names it (`as-published`) and counts it.
+- **parse.rkt makes the diagnostic of the refusal** (`refusal`, fhir/diagnostic's
+  `refusal-diagnostic`): "unexpected <kind> `x`" at the token; "the entity ends after `x`" at the
+  last token; "the rule ends after `x`" at a rule's last token when another rule follows. Gone from
+  it: the brag fallback, the shape templates, the ran-out probe, the lazy-require of grammar.rkt.
+  The `grammar` submodule is the published grammar's side for the test, and the only place
+  grammar.rkt is required: `brag-refused-at` (the exact way to ask brag's parser where it
+  refuses: it names its last token both for "cannot stand" and "more is needed", so an entity's
+  keyword — which nothing but an entity's start takes — is put after the tokens: the parser stops
+  at it exactly when every token before it could stand), `brag-refused-at/each-kind` (vcl's slow
+  way, held equal on a sample), `brag-reading` (remembered by the list's token types), `brag-entity`
+  (rule by rule), `document-diagnostics` (the document pipeline with any reader).
+- **Held** (`tests/descent-test.rkt`, 13 test cases, about 2 minutes): the same tree or the same
+  refused token at three levels — token lists (a header, a header with one rule, a short entity
+  whole), entities, documents (entities, each rule's place, diagnostics) — over the guides (1,382
+  entities), the importer texts (653), the guides' blocks, 1,035 values in place, 1,891 generated
+  entities (696 refused), a group for each form above (9,155 texts), 14,828 entities with one token
+  removed, doubled, swapped or replaced (13,759 refused), 4,000 token soups, every sequence of up
+  to two tokens of each of the 83 kinds after each entity's keyword and each rule's `*` (43,243)
+  and longer sequences over the kinds a rule holds (40,306): 0 disagreements, the one form aside
+  (75 token lists, all of that form). Run once while writing it, not kept in the test: every
+  sequence of up to THREE tokens of the 83 kinds (340,632) and of up to four to six over a rule's
+  kinds (245,835): 0. A program that parses a good and a bad text has declared neither grammar.rkt nor
+  br-parser-tools/cfg-parser (the last test case). A slip planted in descent.rkt (`where` left out
+  of the keywords that are names) fails 7 of its cases (3 importer, 148 generated, 2,691
+  valueset, 311 mutant and 73 soup disagreements, and the sequences).
+- **Answers that changed**, over 14,853 texts read before and after (the corpora, the importer
+  texts, generated and broken ones; no entity, AST or rule position differs; no diagnostic's
+  position or span differs but the 16 below): a token is shown as written — a code was
+  `#s(code-tok "#a")`, a quote `\"` (889 texts); a rule that ends too soon before another rule
+  says "the rule ends after `=`" (54: it said "unexpected equal `=`", brag's word for its last
+  token); an entity that ends in a token whose double would have read says "the entity ends
+  after `from`" (31: the probe put a copy of the last token after it, and `from from`, `and and`,
+  `or or`, `system system` are FSH, so it said "unexpected"); a mistake before a stray comma is
+  said at the mistake (16: brag's parser refuses a comma, which the grammar has no rule for,
+  before it reads anything). The importer oracle is where it was (514/515, the same lines).
+- **Measured** (one machine, the two arms alternated, the minimum of five, first parse in a new
+  process): the 291 guide files 714 -> 502 ms (lexing is 480 of it: the parser itself reads their
+  113,037 tokens in 44 ms); SUSHI's 515 importer texts 98 -> 35 ms; 60 guide files each ending in
+  a cut rule 655 -> 59 ms; IPS's CompositionUvIps.fsh (112 KB, one entity of hundreds of rules)
+  with a cut rule at its END 102 s -> 20 ms — the probe gave the whole entity to brag's parser,
+  which is superlinear; an editor at the end of that file waited a minute and a half for each
+  diagnostic. With the mistake in the middle of the file it was 26 ms and is 23.
+- **Left**: the lexer (br-parser-tools, a mode stack) is now nine tenths of a parse. `hinted`
+  adds its UCUM hint to any "unexpected …" on a line that ends `= <number> <word>` (`* x = 3 ,`
+  gets it for the comma), as before. grammar.rkt is still `#lang brag`, so `brag-lib` stays a
+  dependency; nothing a program runs loads it.

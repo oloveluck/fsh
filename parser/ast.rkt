@@ -1,6 +1,7 @@
 #lang racket/base
 
-;;; ast.rkt — the FSH AST and lowering from brag's parse-to-datum.
+;;; ast.rkt — the FSH AST and lowering from the parser's tree (descent.rkt's Datum: the shape of
+;;; brag's parse-to-datum for grammar.rkt).
 ;;;
 ;;; Structs are #:prefab so entity ASTs cross the #lang reader -> expander boundary as
 ;;; literal data. `lower-entity` turns one entity's parse-datum into an entity struct;
@@ -30,7 +31,7 @@
          ;; the accessors every stage shares (one definition each; see below)
          entity-name entity-metadata entity-rules with-entity-rules rule-target-path map-rule-path
          (contract-out
-          [lower-entity (-> any/c any/c)]))   ; brag parse-tree datum -> an FSH entity AST
+          [lower-entity (-> any/c any/c)]))   ; the parser's tree -> an FSH entity AST
 
 ;; CODE token tag (set by the lexer)
 (struct code-tok (text) #:prefab)

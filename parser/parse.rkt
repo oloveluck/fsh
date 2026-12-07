@@ -2,27 +2,30 @@
 
 ;;; parse.rkt — the FSH document parser.
 ;;;
-;;; A document is pre-split into entity chunks at top-level declaration keywords (so brag's
-;;; single-`entity` start rule can parse each), and parameterized-RuleSet *definitions* are
-;;; captured raw (their ANTLR body uses token-set negation brag can't express). The same
-;;; parser backs both the embedded API and the `#lang fsh` reader.
+;;; text -> tokens (lexer.rkt) -> entity chunks, split at the top-level declaration keywords ->
+;;; each entity's tree (descent.rkt, THE PARSER, written by hand) -> its AST (ast.rkt's
+;;; `lower-entity`), its indented rules given their path context and every rule the place it is
+;;; written at. What is not FSH is refused by the parser at a token, and the diagnostic is made of
+;;; that token here (`refusal`). Parameterized-RuleSet *definitions* are captured raw (their body is
+;;; any text, substituted and parsed at each insert). The same parser backs the embedded API and
+;;; the `#lang fsh` reader.
+;;;
+;;; The brag grammar (grammar.rkt, a port of SUSHI's FSH.g4) publishes what the parser reads. It is
+;;; loaded by the tests alone, which hold the two to one answer (tests/descent-test.rkt); the
+;;; `grammar` submodule below is the published grammar's side of that.
 
-(require brag/support
+(require (only-in brag/support token-struct? token-struct-type token-struct-val token-struct-skip?
+                  token-struct-offset token-struct-line token-struct-column token-struct-span)
          (only-in fhir/diagnostic raise-diagnostic exn->diagnostic exn:fail:diagnostic? exn:fail:diagnostic-diagnostic
-                  error-position loc diagnostic diagnostic? attach-loc! diagnostic-loc diagnostic-message diagnostic-lang diagnostic-phase diagnostic-severity loc-line)
+                  refusal-diagnostic loc diagnostic diagnostic? attach-loc! diagnostic-loc diagnostic-message diagnostic-lang diagnostic-phase diagnostic-severity loc-line)
          "../lint.rkt"
          racket/contract
          racket/match
-         (only-in racket/list append* take last)
+         (only-in racket/list last)
          (only-in racket/string string-split string-replace)
-         racket/lazy-require
          "lexer.rkt"
          "descent.rkt"
          "ast.rkt")
-
-;; brag's parser of the grammar reads what descent leaves (a header or rule with a mistake in it,
-;; the rules the grammar reads two ways): it is loaded when a text first needs it
-(lazy-require ["grammar.rkt" ([parse-to-datum g:parse-to-datum])])
 
 (provide
  (contract-out
@@ -34,9 +37,6 @@
   ;; every entity that parses, with its location, and every diagnostic: each entity's parse error
   ;; (the others still parse) and the import-level checks of fsh/lint over the document
   [parse-fsh-doc/diagnostics (->* (string?) (#:source (or/c string? path? #f)) (values (listof pair?) list?))]
-  ;; the same through brag's parser of the grammar alone (descent.rkt left out): what the tests
-  ;; hold the production reading to
-  [parse-fsh-doc/diagnostics/brag (->* (string?) (#:source (or/c string? path? #f)) (values (listof pair?) list?))]
   [parse-fsh-entity (-> string? any/c)]))  ; one entity's source -> its AST
 
 (define entity-start-types
@@ -49,21 +49,6 @@
     (define t (next))
     (if (or (void? t) (eof-object? t)) (reverse acc) (loop (cons t acc)))))
 
-;; probe-token : token|srcloc-token -> token-struct|#f   (skip tokens excluded)
-(define (probe-token t)
-  (define k (if (srcloc-token? t) (srcloc-token-token t) t))
-  (and (token-struct? k) (not (token-struct-skip? k)) k))
-;; ran-out-probe : tokens last-position -> (-> boolean)   re-parse with a sentinel token after the
-;; last one: if the error moves to the sentinel, the input was a valid prefix that ran out
-(define ((ran-out-probe toks last-pos) )
-  ;; the sentinel is a COPY of the last real token (a type the grammar knows), placed after it
-  (define last-real (for/last ([t (in-list toks)] #:when (probe-token t)) (probe-token t)))
-  (and last-pos last-real
-       (with-handlers ([exn:fail? (lambda (e) (let ([p (error-position e)]) (and p (> p last-pos))))])
-         (g:parse-to-datum (let ([ts (append toks (list (token (token-struct-type last-real) (token-struct-val last-real)
-                                                                #:position (+ last-pos 100000) #:line 1 #:column 0)))])
-                             (lambda () (if (null? ts) (void) (begin0 (car ts) (set! ts (cdr ts)))))))
-         #f)))
 (define (real-tok? t) (not (token-struct-skip? t)))
 (define (ttype t) (token-struct-type t))
 (define (tval t) (token-struct-val t))
@@ -78,16 +63,22 @@
        (loop (cdr toks) (list (car toks)) (cons (reverse cur) chunks))]
       [else (loop (cdr toks) (cons (car toks) cur) chunks)])))
 
+;; An EntityReader is ((listof Token) -> Datum | Refused): one entity's tokens (spaces and comments
+;; left out) as its tree, or the token refused. The parser is descent.rkt's `descend-entity`; the
+;; functions below take the reader so that the tests can give them the published grammar's
+;; (the `grammar` submodule) and compare what the two make of a document.
+
 (define (parse-fsh-doc str #:source [source #f]) (map car (parse-fsh-doc/located str #:source source)))
 (define (parse-fsh-doc/located str #:source [source #f])
   (with-handlers ([exn:fail:diagnostic? (lambda (e) (raise-diagnostic (hinted (exn:fail:diagnostic-diagnostic e) str)))])
     (for/list ([ch (in-list (real-chunks str source))])
-      (parse-located-chunk ch source))))
+      (parse-located-chunk ch source descend-entity))))
 (define (parse-fsh-doc/diagnostics str #:source [source #f])
-  (define-values (es ds) (parse-fsh-doc/diagnostics* str #:source source))
+  (document-diagnostics descend-entity str source))
+;; document-diagnostics : EntityReader string source -> (values (listof (cons entity loc)) (listof diagnostic))
+(define (document-diagnostics reader str source)
+  (define-values (es ds) (document-diagnostics* reader str source))
   (values es (for/list ([d (in-list ds)]) (hinted d str))))
-(define (parse-fsh-doc/diagnostics/brag str #:source [source #f])
-  (parameterize ([descent? #f]) (parse-fsh-doc/diagnostics str #:source source)))
 
 ;; hinted : diagnostic text -> diagnostic   a parse error whose line shows a common slip gets the fix:
 ;; a number followed by a bare unit (`* valueQuantity = 7.1 %`) — FSH quotes a UCUM unit (`7.1 '%'`)
@@ -105,7 +96,7 @@
                       l))]
     [else d]))
 
-(define (parse-fsh-doc/diagnostics* str #:source [source #f])
+(define (document-diagnostics* reader str source)
   (define chunks (with-handlers ([exn:fail:diagnostic? exn:fail:diagnostic-diagnostic]) (real-chunks str source)))
   (cond
     [(diagnostic? chunks) (values '() (list chunks))]    ; the lexer refused the text
@@ -113,7 +104,7 @@
      (define parsed      ; (listof (list entity loc tokens)) | a diagnostic per chunk
        (for/list ([ch (in-list chunks)])
          (with-handlers ([exn:fail:diagnostic? exn:fail:diagnostic-diagnostic])
-           (define p (parse-located-chunk ch source))
+           (define p (parse-located-chunk ch source reader))
            (list (car p) (cdr p) (filter real-tok? ch)))))
      (define items (filter list? parsed))
      (values (for/list ([it (in-list items)]) (cons (car it) (cadr it)))
@@ -123,18 +114,12 @@
   (with-handlers ([(lambda (e) (and (exn:fail? e) (not (exn:fail:diagnostic? e))))
                    (lambda (e) (raise-diagnostic (exn->diagnostic e 'fsh #:source source)))])
     (filter (lambda (ch) (ormap real-tok? ch)) (chunk-entities (collect-tokens str)))))
-;; parse-located-chunk : tokens source -> (cons entity loc)   raises exn:fail:diagnostic
-(define (parse-located-chunk ch source)
+;; parse-located-chunk : tokens source EntityReader -> (cons entity loc)   raises exn:fail:diagnostic
+(define (parse-located-chunk ch source reader)
   (with-handlers ([(lambda (e) (and (exn:fail? e) (not (exn:fail:diagnostic? e))))
                    (lambda (e) (raise-diagnostic (exn->diagnostic e 'fsh #:source source)))])
-    ;; a parse that runs out of the entity's tokens reads "the entity ends after `X`"
-    (define last-pos (for/last ([t (in-list ch)] #:when (real-tok? t)) (token-struct-offset t)))
-    (with-handlers ([(lambda (e) (and (exn:fail? e) (not (exn:fail:diagnostic? e))))
-                     (lambda (e) (raise-diagnostic (exn->diagnostic e 'fsh #:source source #:last-position last-pos
-                                                                    #:unit "entity"
-                                                                    #:ran-out? (ran-out-probe (filter real-tok? ch) last-pos))))])
-      (define first-real (for/first ([t (in-list ch)] #:when (real-tok? t)) t))
-      (cons (parse-chunk ch #:source source) (token-loc first-real source)))))
+    (define first-real (for/first ([t (in-list ch)] #:when (real-tok? t)) t))
+    (cons (parse-chunk ch source reader) (token-loc first-real source))))
 ;; token-loc : token source -> loc
 (define (token-loc t source)
   (loc (and source (if (path? source) (path->string source) source))
@@ -142,12 +127,41 @@
        (let ([c (token-struct-column t)]) (and c (add1 c)))
        (token-struct-offset t) (token-struct-span t)))
 
-;; parse one entity's token chunk
-(define (parse-chunk toks #:source [source #f])
+;; ---- what is not FSH ------------------------------------------------------------------------------
+;; refusal : (listof Token) Refused source -> diagnostic   the parser's refusal in words, at its token:
+;;   "unexpected caret sequence `^short`"   at the token that cannot stand where it does;
+;;   "the entity ends after `=`"            at the entity's last token, when it ends where more is needed;
+;;   "the rule ends after `=`"              at a rule's last token, when the rule ends where more is
+;;                                          needed and another follows (the token refused is that
+;;                                          rule's `*`: a header that ends too soon before a rule is
+;;                                          "unexpected star", as is a rule after an Alias).
+(define (refusal toks r source)
+  (define at (refused-at r))
+  (define-values (t unit)
+    (cond [(= at (length toks)) (values (last toks) "entity")]
+          [(rule-ends-before? toks at) (values (list-ref toks (sub1 at)) "rule")]
+          [else (values (list-ref toks at) #f)]))
+  (refusal-diagnostic 'fsh (ttype t) (shown t) (token-loc t source) #:end? (and unit #t) #:unit (or unit "entity")))
+;; rule-ends-before? : (listof Token) Nat -> Boolean   is the token at `at` the STAR after a rule?
+(define (rule-ends-before? toks at)
+  (and (eq? (ttype (list-ref toks at)) 'STAR)
+       (for/or ([t (in-list toks)] [k (in-range at)]) (eq? (ttype t) 'STAR))))
+;; shown : Token -> string   a token's text for a message, on one line: a code as it is written, a
+;; line break (every `*` begins with one) as `\n`
+(define (shown t)
+  (define v (tval t))
+  (regexp-replaces (cond [(code-tok? v) (code-tok-text v)] [(string? v) v] [else (format "~a" v)])
+                   '((#rx"\n" "\\\\n") (#rx"\r" "\\\\r") (#rx"\t" "\\\\t"))))
+
+;; parse-chunk : tokens source EntityReader -> entity   one entity's token chunk; raises the
+;; diagnostic of a refusal
+(define (parse-chunk toks source reader)
   (define reals (filter real-tok? toks))
   (cond
     [(param-ruleset? reals) (capture-param-ruleset reals)]
     [else
+     (define tree (reader reals))
+     (when (refused? tree) (raise-diagnostic (refusal reals tree source)))
      ;; each rule's `*` with the token after it: the indentation, and where the rule is written
      (define starts (for/list ([t (in-list reals)] [nxt (in-list (append (cdr reals) (list #f)))]
                                #:when (eq? (ttype t) 'STAR))
@@ -155,7 +169,7 @@
      (define locs (for/list ([st (in-list starts)])
                     (define t (or (cdr st) (car st)))
                     (and (token-struct-line t) (token-loc t source))))
-     (define e (apply-indentation (lower-entity (parse-reals reals))
+     (define e (apply-indentation (lower-entity tree)
                                   (for/list ([st (in-list starts)] [l (in-list locs)]) (cons (star-indent (car st)) l))))
      ;; each rule remembers where it is written (the token after its `*`), for compile diagnostics
      (define rules (entity-rules e))
@@ -246,101 +260,6 @@
     [(rule-code-insert cs ref) (rule-code-insert (jc cs) ref)]
     [_ (map-rule-path (lambda (p) (join-path ctx p)) r)]))
 
-;; ---- the parse, remembered by its shape ----------------------------------------------------------
-;; A context-free parse is decided by the token TYPES alone: the values only ride along to the leaves
-;; of the tree. So the tree of one type sequence is parsed once, with each value replaced by its
-;; token's index (a Template: brag's datum whose every non-symbol leaf is a slot index), and every
-;; later token list of the same types is that tree with its own values filled in. brag's parser costs
-;; ~70 µs a token; a guide repeats a few hundred rule shapes thousands of times (`* path 1..1 MS`
-;; under one header; a parameterized RuleSet's body at each of its inserts — mCODE: 716 instantiations,
-;; 30% of its compile), and those are now a table lookup.
-;; A sequence that does not parse is not remembered: the tokens themselves are parsed again, so the
-;; error is brag's own, at their positions.
-(define templates (make-hash))                         ; (listof token-type) -> Template
-(define templates-limit 20000)                         ; shapes kept (an editor session makes new ones)
-;; parse-tokens : (listof token-struct) -> datum   g:parse-to-datum, by way of the shape's template
-(define (parse-tokens toks)
-  (define shape (map token-struct-type toks))
-  (define template
-    (or (hash-ref templates shape #f)
-        (let ([t (with-handlers ([exn:fail? (lambda (_) #f)]) (g:parse-to-datum (slotted toks)))])
-          (when t
-            (when (>= (hash-count templates) templates-limit) (hash-clear! templates))
-            (hash-set! templates shape t))
-          t)))
-  (if template
-      (fill-template template (for/vector #:length (length toks) ([t (in-list toks)]) (token-struct-val t)))
-      (g:parse-to-datum toks)))
-;; slotted : (listof token-struct) -> (listof token-struct)   the tokens, each value its index
-(define (slotted toks)
-  (for/list ([t (in-list toks)] [i (in-naturals)])
-    (token-struct (token-struct-type t) i (token-struct-offset t) (token-struct-line t)
-                  (token-struct-column t) (token-struct-span t) #f)))
-;; fill-template : Template (vectorof value) -> datum   each slot index replaced by that token's value
-(define (fill-template template vals)
-  (let fill ([d template])
-    (cond [(pair? d) (cons (fill (car d)) (fill (cdr d)))]
-          [(exact-nonnegative-integer? d) (vector-ref vals d)]
-          [else d])))
-
-;; ---- the entity's parse --------------------------------------------------------------------------
-;; An entity is read by descent.rkt, the grammar read by recursive descent in one pass. What it does
-;; not take is read by brag's parser of the grammar as it always was: a whole entity whose header it
-;; does not take (every entity whose header has an error), and otherwise each rule it does not take
-;; (every rule with an error, and the few rules the grammar reads two ways), from the header and that
-;; rule — so the answer, the tree or the positioned error, is brag's wherever descent is silent.
-;; tests/descent-test.rkt holds the two to the same datum.
-(define descent? (make-parameter #t))                  ; #f: brag alone (parse-fsh-doc/diagnostics/brag)
-;; parse-reals : entity tokens -> its datum (entity (<kind> header-item … rule …))
-(define (parse-reals reals)
-  (define parts (and (descent?) (descend-parts reals)))
-  (if parts (completed parts reals) (parse-reals/brag reals)))
-;; completed : Parts entity-tokens -> datum   descent's reading, each rule it left out read by brag
-;; with the header (the rule node such a parse adds after the header's items, as parse-reals/brag
-;; takes it)
-(define (completed parts reals)
-  (match-define (cons head rules) parts)
-  (match-define (cons header groups) (star-groups reals))
-  (list 'entity
-        (append head
-                (for/list ([r (in-list rules)] [grp (in-list groups)])
-                  (or r (match (parse-tokens (append header grp))
-                          [(list 'entity one) (match (list-tail one (length head)) [(list node) node])]))))))
-
-;; parse-reals/brag : entity tokens -> its datum   brag's reading.
-;; brag's CFG parser is superlinear in input length, and real IGs have entities with hundreds of rules
-;; (IPS's Composition profile: 105 s as one parse). An entity is therefore parsed RULE BY RULE: the
-;; header alone, then header + each `*` rule, keeping the rule node each parse adds. Same tree,
-;; linear cost — and the shapes repeat (one header, the same few kinds of rule), so most of these
-;; parses are a template already made (parse-tokens). Entities of every length go this way: held to
-;; the corpora's entities, rule positions and diagnostics, which are the same as parsed whole.
-(define (parse-reals/brag reals)
-  (match-define (cons header groups) (star-groups reals))
-  (cond
-    [(null? groups) (parse-tokens reals)]
-    [else
-     ;; a RuleSet's header alone (`RuleSet: Name`) is not a valid parse — the grammar wants a rule —
-     ;; so its header items are counted from header + the first rule, which adds one rule node
-     (define-values (inner n)
-       (with-handlers ([exn:fail? (lambda (_)
-                                    (match-define (list 'entity one) (parse-tokens (append header (car groups))))
-                                    (values (take one (sub1 (length one))) (sub1 (length one))))])
-         (match-define (list 'entity inner) (parse-tokens header))
-         (values inner (length inner))))
-     (list 'entity
-           (append inner
-                   (append* (for/list ([grp (in-list groups)])
-                              (match-define (list 'entity one) (parse-tokens (append header grp)))
-                              (list-tail one n)))))]))
-
-;; star-groups : tokens -> (cons header-tokens (listof rule-token-group)), split at STAR tokens
-(define (star-groups reals)
-  (let loop ([ts reals] [cur '()] [groups '()])
-    (cond
-      [(null? ts) (reverse (cons (reverse cur) groups))]
-      [(eq? (ttype (car ts)) 'STAR) (loop (cdr ts) (list (car ts)) (cons (reverse cur) groups))]
-      [else (loop (cdr ts) (cons (car ts) cur) groups)])))
-
 (define (param-ruleset? reals)
   (and (pair? reals) (eq? (ttype (car reals)) 'KW_RULESET)
        (pair? (cdr reals)) (eq? (ttype (cadr reals)) 'PARAM_RULESET_REFERENCE)))
@@ -370,10 +289,119 @@
   (define ds (parse-fsh-doc str))
   (if (pair? ds) (car ds) (error 'parse-fsh-entity "no entity in: ~s" str)))
 
+;; The published grammar's side, for tests/descent-test.rkt (which holds the parser to it): what
+;; the parser brag builds from grammar.rkt says of the same tokens. The ONLY place grammar.rkt is
+;; required.
 (module+ grammar
-  ;; for tests/descent-test.rkt: an entity's tokens read by brag, rule by rule, and one token list
-  ;; read by brag through the shape templates
-  (provide parse-reals parse-reals/brag parse-tokens))
+  (require (prefix-in g: "grammar.rkt")
+           (only-in brag/support token)
+           (only-in racket/list take append*)
+           (only-in fhir/diagnostic error-position))
+  (provide brag-refused-at brag-refused-at/each-kind brag-reading brag-entity
+           ;; a document read with any reader of an entity in the parser's place
+           document-diagnostics)
+  ;; positioned : (listof Token) -> (listof Token)   the tokens with the offsets 1 … n (brag's parser
+  ;; names the token it stops at by its position)
+  (define (positioned toks)
+    (for/list ([t (in-list toks)] [k (in-naturals 1)]) (at-offset (ttype t) (tval t) k)))
+  (define (at-offset type val k) (token type val #:position k #:line 1 #:column k #:span 1))
+  ;; error-at : (listof Token) -> an offset | #f   where brag's parser stops on the tokens; #f when
+  ;; it reads them. It names a token; when the tokens run out, the last one.
+  (define (error-at toks)
+    (with-handlers ([exn:fail? (lambda (e) (or (error-position e) (raise e)))])
+      (g:parse-to-datum toks)
+      #f))
+  ;; brag-refused-at : (listof Token) -> index | #f   the index of the token the published grammar
+  ;; cannot take, the number of tokens when they end where more is needed, #f when it reads them.
+  ;; brag's parser names the LAST token both for "this token cannot stand here" and for "more is
+  ;; needed after it". They are told apart exactly by a token put after the last that no place but an
+  ;; entity's first takes (an entity's keyword): the parser stops at it when every token before it
+  ;; could stand, and at the token that could not otherwise. A comma is in no rule of the grammar
+  ;; (brag's parser refuses a token of a kind it does not know before it reads any): it is given as
+  ;; such a keyword too, which nothing takes either.
+  (define (brag-refused-at toks)
+    (define n (length toks))
+    (cond
+      [(eq? (ttype (car toks)) 'COMMA) 0]
+      [else
+       (define known (for/list ([t (in-list (positioned toks))])
+                       (if (eq? (ttype t) 'COMMA) (at-offset 'KW_ALIAS "," (token-struct-offset t)) t)))
+       (define at (error-at (append known (list (at-offset 'KW_ALIAS "Alias:" (add1 n))))))
+       (cond [(<= at n) (sub1 at)]
+             [(error-at known) n]
+             [else #f])]))
+  ;; brag-refused-at/each-kind : (listof Token) (listof Token) -> index | #f   the same, asked the
+  ;; slow way (as vcl's test asks its grammar): more is needed when SOME token — `kinds` holds one of
+  ;; each kind — put after the last moves the parser's stop past it, or makes an entity. For lists
+  ;; without a comma. The test holds the two ways to one answer on a sample.
+  (define (brag-refused-at/each-kind toks kinds)
+    (define n (length toks))
+    (define known (positioned toks))
+    (define at (error-at known))
+    (cond [(not at) #f]
+          [(< at n) (sub1 at)]
+          [(for/or ([kind (in-list kinds)])
+             (define after (error-at (append known (list (at-offset (ttype kind) (tval kind) (add1 n))))))
+             (or (not after) (> after n)))
+           n]
+          [else (sub1 n)]))
+  ;; A BragReading is a Template | a Nat: brag's datum of one token list with each token's value
+  ;; replaced by the token's index (every leaf that is not a symbol is a slot), or the index it
+  ;; refuses. A context-free parse is decided by the token TYPES alone — the values only ride along
+  ;; to the leaves — so brag's parser (~0.4 ms a list) is asked once for each sequence of types.
+  (define readings (make-hash))                          ; (listof token-type) -> BragReading
+  ;; brag-reading : (listof Token) -> Datum | Nat   the published grammar's reading of one token
+  ;; list (an entity's header, a header and one rule, a whole short entity): its datum, or the
+  ;; index of the token it refuses
+  (define (brag-reading toks)
+    (define reading
+      (hash-ref! readings (map token-struct-type toks)
+                 (lambda ()
+                   (or (brag-refused-at toks)
+                       (g:parse-to-datum (for/list ([t (in-list toks)] [k (in-naturals)]) (at-offset (ttype t) k (add1 k))))))))
+    (if (pair? reading)
+        (let fill ([d reading])
+          (cond [(pair? d) (cons (fill (car d)) (fill (cdr d)))]
+                [(exact-nonnegative-integer? d) (tval (list-ref toks d))]
+                [else d]))
+        reading))
+  ;; brag-entity : EntityReader   the entity as the published grammar reads it. brag's parser is
+  ;; superlinear in an entity's length (IPS's Composition profile: 105 s as one parse), so the entity
+  ;; is read RULE BY RULE: its header alone, then the header with each `*` rule, keeping the rule
+  ;; node each parse adds. A header that is not an entity alone (a RuleSet's wants a rule) is read
+  ;; with the first rule. What a list refuses is refused in the entity where that token stands.
+  (define (brag-entity reals)
+    (match-define (cons header groups) (star-groups reals))
+    (define h (length header))
+    ;; in-entity : Nat Nat -> Refused   index `at` of the header and the rule that begins at `start`
+    (define (in-entity at start) (refused (if (< at h) at (+ start (- at h)))))
+    (define alone (if (null? header) 0 (brag-reading header)))
+    (cond
+      [(null? groups) (if (pair? alone) alone (refused alone))]
+      [else
+       (define with-first (brag-reading (append header (car groups))))
+       (cond
+         [(and (not (pair? alone)) (not (pair? with-first))) (in-entity with-first h)]
+         [else
+          (define items                                  ; the entity's rule name, name and metadata
+            (if (pair? alone)
+                (cadr alone)
+                (let ([one (cadr with-first)]) (take one (sub1 (length one))))))
+          (let loop ([groups groups] [start h] [rules '()])
+            (cond
+              [(null? groups) (list 'entity (append items (append* (reverse rules))))]
+              [else
+               (define reading (brag-reading (append header (car groups))))
+               (if (pair? reading)
+                   (loop (cdr groups) (+ start (length (car groups))) (cons (list-tail (cadr reading) (length items)) rules))
+                   (in-entity reading start))]))])]))
+  ;; star-groups : tokens -> (cons header-tokens (listof rule-token-group)), split at STAR tokens
+  (define (star-groups reals)
+    (let loop ([ts reals] [cur '()] [groups '()])
+      (cond
+        [(null? ts) (reverse (cons (reverse cur) groups))]
+        [(eq? (ttype (car ts)) 'STAR) (loop (cdr ts) (list (car ts)) (cons (reverse cur) groups))]
+        [else (loop (cdr ts) (cons (car ts) cur) groups)]))))
 
 (module+ test
   (require rackunit (only-in fhir/diagnostic diagnostic->string exn:fail:diagnostic-diagnostic))
@@ -400,14 +428,29 @@
   ;; as written at the top level: `id` for `requirements.id`)
   (check-equal? (fsh-invariant-rules (parse-fsh-entity "Invariant: i\nSeverity: #error\n* requirements\n  * id = \"req-id\"\n"))
                 (list (rule-path "requirements") (rule-assign "requirements.id" "req-id" #f)))
-  ;; the parse of a shape is remembered: the same rule shapes with other values are the same tree
-  ;; with those values, and a shape that does not parse is parsed again for its own error
+  ;; the same rule shapes with other values are the same trees with those values, and each mistake
+  ;; is said at its own place
   (check-equal? (parse-fsh-entity "Profile: A\nParent: Patient\n* name 1..1 MS\n* gender 0..1\n")
                 (fsh-profile "A" '((parent . "Patient")) (list (rule-card "name" "1..1" '(MS)) (rule-card "gender" "0..1" '()))))
   (check-equal? (parse-fsh-entity "Profile: B\nParent: Observation\n* code 1..1 MS\n* value[x] 0..1\n")
                 (fsh-profile "B" '((parent . "Observation")) (list (rule-card "code" "1..1" '(MS)) (rule-card "value[x]" "0..1" '()))))
   (check-equal? (diag "Profile: A\nParent: Patient\n* name 1..1 MS\n* gender = = 3\n") "t.fsh:4:12: fsh parse error: unexpected equal `=`")
   (check-equal? (diag "Profile: B\nParent: Patient\n* code 1..1 MS\n* status = = 3\n") "t.fsh:4:12: fsh parse error: unexpected equal `=`")
+  ;; more is needed: after the entity's last token; after a rule's, when another rule follows; a
+  ;; header that ends too soon before a rule (and a rule where none can stand) refuses the rule's `*`
+  (check-equal? (diag "Profile: P\nParent: Patient\n* name from\n") "t.fsh:3:8: fsh parse error: the entity ends after `from`")
+  (check-equal? (diag "Profile: P\nParent: Patient\n* name ^short =\n* gender 1..1\n") "t.fsh:3:15: fsh parse error: the rule ends after `=`")
+  (check-equal? (diag "Profile: P\n") "t.fsh:1:10: fsh parse error: the entity ends after `P`")
+  (check-equal? (diag "Profile: P\n* name 1..1\n") "t.fsh:1:11: fsh parse error: unexpected star `\\n* `")
+  (check-equal? (diag "Alias: A = B\n* name 1..1\n") "t.fsh:1:13: fsh parse error: unexpected star `\\n* `")
+  (check-equal? (diag "RuleSet: R\n") "t.fsh:1:9: fsh parse error: the entity ends after `R`")
+  ;; the first token that cannot stand is the one refused (a comma after it is not), and a token is
+  ;; shown as it is written
+  (check-equal? (diag "Profile: P\nParent: Patient\n* x = = 3 , 4\n") "t.fsh:3:7: fsh parse error: unexpected equal `=`")
+  (check-equal? (diag "Profile: P\nParent: Patient\n* name 1..1 $sct#\"a b\"\n") "t.fsh:3:13: fsh parse error: unexpected code `$sct#\"a b\"`")
+  (check-equal? (diag "Profile: P\nParent: Patient\n* valueQuantity = 7.1 %\n")
+                "t.fsh:3:23: fsh parse error: unexpected sequence `%` — a quantity's UCUM unit is quoted: `7.1 '%'`")
+  (check-equal? (diag "nothing\n") "t.fsh:1:1: fsh parse error: unexpected sequence `nothing`")
   ;; every entity that parses, every entity's parse error, and the lint's findings
   (let-values ([(es ds) (parse-fsh-doc/diagnostics
                          "Profile: P\nParent: Patient\n\nProfile: P\nParent: Observation\n\nProfile: Q\nParent: Patient\n* name ^short =\n"

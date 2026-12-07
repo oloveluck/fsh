@@ -40,15 +40,24 @@ failing inside its own code and 1 a SUSHI quirk (a flag on `value[x] 0..0` in an
 sub-extensions). Every text has now been read: the figure describes the set, it tests nothing held
 out.
 
-**The parser against the grammar** (`tests/descent-test.rkt`). FSH is read by a hand-written
-parser; the parser generated from the grammar (`parser/grammar.rkt`, ported from SUSHI's FSH.g4)
-stays the reference and the reader of every error. Both must give the same entities and the same
-diagnostics for every document, the same tree for every entity, and — wherever the hand-written one
-reads it — the grammar's own tree for every token list it is given: over every vendored guide's FSH,
-the golden corpus, SUSHI's importer texts, the guides' FSH blocks, every value form in every place a
-value stands, 2,000 generated entities and 4,000 token soups. 0 disagreements; the hand-written
-parser reads 23,064 of the guides' 23,696 rules itself (the rest, which the grammar reads two ways,
-go to the grammar).
+**The parser against the published grammar** (`tests/descent-test.rkt`). FSH is read by a
+hand-written parser (`parser/descent.rkt`), the only parser a program runs. The grammar ported
+from SUSHI's FSH.g4 (`parser/grammar.rkt`, brag) publishes what it reads and is loaded by this
+test alone. The law: for every list of tokens, the parser brag builds from the grammar gives the
+tree the hand-written one gives, or refuses at the token it refuses at. It is held for token lists
+(a header, a header with one rule, a short entity whole), for entities and for documents (the same
+entities, each rule at the same place, the same diagnostics), over every vendored guide's FSH, the
+golden corpus, SUSHI's importer texts, the guides' FSH blocks, every value form in every place a
+value stands, 2,000 generated entities (one in four broken), a group for each form that takes more
+than a token to read, 14,828 entities with one token removed, doubled, swapped or replaced, 4,000
+token soups, and every sequence of up to two tokens of each of the 83 kinds of token after each
+entity's keyword and after a rule's `*` (43,243), with longer sequences over the kinds a rule
+holds (40,306). 0 disagreements. One form is read otherwise than brag's parser reads it, on
+purpose, and the test counts it: `codes from valueset A and system and where and x` is the value
+sets A, `system`, `where` and x, as the official grammar's loop takes them; brag's parser answers
+that or "the system `and`, filtered `where and x`" by whether the names before `and system` are
+even or odd in number (75 of the test's 150 such texts). The test also checks that parsing FSH
+loads neither the grammar nor brag's parser.
 
 **The SUSHI golden corpus** (hand-authored FSH and JSON pairs): 22/22 compile to their JSON, and 22/22
 survive FSH → FHIR → FSH → FHIR unchanged.
@@ -75,7 +84,7 @@ OperationDefinitions that changed after publication. `CLAUDE.md` lists them in f
 raco test .                              # everything, with the floors
 raco test tests/ig-ips-test.rkt          # one IG (also ig-mcode, ig-genomics, gofsh-ips, gofsh-mcode)
 raco test tests/sushi-importer-test.rkt  # the importer oracle
-raco test tests/descent-test.rkt         # the hand-written parser against the grammar
+raco test tests/descent-test.rkt         # the parser against the published grammar (about 2 min)
 raco test tests/golden-test.rkt tests/roundtrip-test.rkt
 raco test tests/guide-test.rkt tests/docs-test.rkt   # the guide and the manual
 raco test tests/sushi-alignment-test.rkt tests/cli-test.rkt   # SUSHI's behaviours, case by case; the command line
