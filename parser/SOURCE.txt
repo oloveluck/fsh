@@ -5,28 +5,39 @@ FSH.g4 and FSHLexer.g4 are SUSHI's own ANTLR 4 grammar (https://github.com/FHIR/
 from antlr/src/main/antlr/ of that repository. They are not edited here, ever: they are what
 tests/antlr-test.rkt gives to ANTLR itself (4.13.2) to hold this package's tokenizer and parser to.
 
+The FHIR Shorthand specification (https://hl7.org/fhir/uv/shorthand/, its reference page's
+"grammar" links) posts SUSHI v3.8.0's two files, and those are the ones vendored here, byte for
+byte (2026-12-07; before, FSH.g4 was SUSHI 3.21.x's):
+
 FSH.g4
-  as of SUSHI commit bbddab8ead2ef91387ed7702853fe7f6730868a2 (2026-02-16, "Add support for multiline
-  strings in mapping comments (#1608)"): the file of the tags v3.21.0 and v3.21.1.
-  sha256 400fa292a70284c72e306afc542f1f5ca21eef1e173090c81f22d6d49d90ab88
+  SUSHI tag v3.8.0, commit 466cd7bdfc81b140dd923295f1dfbf5ab14a4bad.
+  sha256 0d0ae90e9576976388897616a1212260dc7d7728c334460bdda34c9eb25b2f36
+
+  SUSHI's later FSH.g4 (v3.21.0 and v3.21.1, commit bbddab8ead2ef91387ed7702853fe7f6730868a2,
+  2026-02-16) differs in two rules, both taking a multi-line string where this one takes a string:
+
+    v3.8.0    expression:   KW_EXPRESSION STRING;
+    v3.21.x   expression:   KW_EXPRESSION (STRING | MULTILINE_STRING);
+    v3.8.0    mappingRule:  STAR path? ARROW STRING STRING? CODE?;
+    v3.21.x   mappingRule:  STAR path? ARROW STRING (STRING | MULTILINE_STRING)? CODE?;
+
+  This package reads both as v3.21.x does (the SUSHI its output is held to); tests/antlr-test.rkt
+  counts the texts (`multiline-string`).
 
 FSHLexer.g4
-  as of SUSHI commit 1450d27e96a7f95ea9290dd5d5c707de023b7f31 (2023-12-18, "Add informational
-  disclaimers to grammar files (#1399)"): the file of the tags v3.6.1 to v3.20.1.
+  SUSHI tag v3.8.0, the file of the tags v3.6.1 to v3.20.1 (commit
+  1450d27e96a7f95ea9290dd5d5c707de023b7f31, 2023-12-18).
   sha256 d4687a1a5df4538a3c74104966c4d644b2eafc53d1e6c4cf2080079c6fff7f93
 
-  It is ONE LINE behind the lexer of v3.21.0 and v3.21.1 (the SUSHI this compiler's output is
-  otherwise held to), commit a08b7021d591b5b78dd4de2a33109c15f07d8040 (2026-09-03, "Fix multiline
-  strings ending in quotes (#1635)"):
+  It is ONE LINE behind the lexer of v3.21.0 and v3.21.1, commit
+  a08b7021d591b5b78dd4de2a33109c15f07d8040 (2026-09-03, "Fix multiline strings ending in quotes
+  (#1635)"):
 
     vendored   MULTILINE_STRING:   '"""' .*? '"""';
     v3.21.1    MULTILINE_STRING:   '"""' .*? ('""' | '"')? '"""';
 
   So a multi-line string whose text ends in a quote (`"""say "hi""""`) ends at its first `"""` here
-  (the tokenizer follows the vendored file) and takes the quote in SUSHI 3.21.1. To follow 3.21.1:
-  vendor that file, and make the same change in parser/lexer.rkt (`multiline-end`) and
-  parser/lexer-rules.rkt (the MULTILINE_STRING rule); tests/lexer-test.rkt and tests/antlr-test.rkt
-  then hold the three to one another again.
+  (the tokenizer follows the vendored file) and takes the quote in SUSHI 3.21.1.
 
 How the files are used
   parser/descent.rkt       the parser that runs, written by hand
@@ -40,13 +51,15 @@ How the files are used
                            the two files here (run where FSH_ANTLR names antlr-4.13.2-complete.jar)
 
 Where this package reads FSH otherwise than these two files, on purpose (each is counted by
-tests/antlr-test.rkt, and each such text is an error of fsh/lint, said where it is written):
+tests/antlr-test.rkt, and each such text but the last kind is an error of fsh/lint, said where it is
+written):
   tokens    any text to the first `)` after Reference, CodeableReference or Canonical is one token
             (FSHLexer.g4: names joined by `or`); any word after `Characteristics:` is an item
             (a code); any text to the closing quote of `#"…"` is the code's (CONCEPT_STRING: words
             with one white space between them).
   rules     an added element with no short (`* x 0..1 string`), and a Mapping's `Target:` as a bare
-            word, are read (FSH.g4 refuses both).
+            word, are read (FSH.g4 refuses both); and a `"""` string as an Invariant's Expression or
+            a mapping comment, as SUSHI v3.21 reads it (no error: it is FSH to the SUSHI of today).
 And one thing done to a text before FSHLexer.g4 sees it in SUSHI (FSHImporter.import), which the
 tokenizer does by rule: a text that does not end in a line break is read as if it did (its last
 line may be a comment).

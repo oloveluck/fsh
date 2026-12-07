@@ -1348,3 +1348,14 @@ box, a token rebuilt three times) was most of a parse.
   (21 held-out texts where SUSHI's error — MS on a custom resource's element — went unsaid). Only
   an error stops the compile now; a warning is said beside what compiles (project.rkt's test).
 
+
+## The grammar files as the specification posts them (2026-12-07)
+The owner: "the cql and fhirpath and other grammars are posted. These should be the same." The FSH
+specification's reference page links SUSHI v3.8.0's FSH.g4 and FSHLexer.g4; the vendored FSH.g4
+was 3.21.x's. It is v3.8.0's now, byte for byte (`parser/SOURCE.txt`: commit 466cd7b, sha256);
+FSHLexer.g4 was already that file. The two differ in two rules: 3.21 takes a `"""` string as an
+Invariant's `Expression:` and as a mapping rule's comment, v3.8.0 a plain string only. This package
+still reads both as 3.21 does (the SUSHI its output is held to); `published-only?` in descent.rkt
+refuses them for the comparison, and tests/antlr-test.rkt counts them as a third class,
+`multiline-string` (11 texts), the only texts ANTLR refuses that pass here without an error (4).
+Pinned now: of the 108,890 texts cut alike, 8,110 read alike and 100,780 refused at the same token.

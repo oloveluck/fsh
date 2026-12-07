@@ -39,8 +39,9 @@
 ;;;     `and system` are odd or even in number, which is no rule of the language: the test counts
 ;;;     the texts on which it answers otherwise.
 ;;;
-;;; Two things are read that FSH.g4 does not have (`published-only?` below): an added element
-;;; without its short and a Mapping's Target without its quotes, for fsh/lint to report.
+;;; Three things are read that FSH.g4 does not have (`published-only?` below): an added element
+;;; without its short and a Mapping's Target without its quotes, for fsh/lint to report, and a
+;;; `"""` string as an Invariant's Expression or a mapping comment, as SUSHI v3.21 reads it.
 ;;;
 ;;; What is not FSH is refused at a token: the first that no FSH text could hold where it stands,
 ;;; the end of the tokens counted as one. A reading that stops refuses the token it stops at; the
@@ -72,10 +73,12 @@
 
 (struct refused (at) #:transparent)
 
-;; Two things are read that FSH.g4 does not have, because SUSHI's parser recovers from them and its
-;; importer then says what is missing, as fsh/lint does here: an added element without its short
-;; (`* x 0..1 string`) and a Mapping's `Target:` without its quotes. `published-only?` reads FSH.g4
-;; alone: tests/antlr-test.rkt sets it to hold this parser to the one ANTLR generates from that file.
+;; Three things are read that FSH.g4 (as the FSH specification posts it: SUSHI v3.8.0's) does not
+;; have. Two because SUSHI's parser recovers from them and its importer then says what is missing,
+;; as fsh/lint does here: an added element without its short (`* x 0..1 string`) and a Mapping's
+;; `Target:` without its quotes. And one SUSHI's later grammar reads (v3.21.0 on): a `"""` string as
+;; an Invariant's `Expression:` or a mapping rule's comment. `published-only?` reads FSH.g4 alone:
+;; tests/antlr-test.rkt sets it to hold this parser to the one ANTLR generates from that file.
 (define published-only? (make-parameter #f))
 
 ;; ---- the tokens ---------------------------------------------------------------------------------
@@ -312,7 +315,7 @@
   (define p (optional-path! c 'ARROW))
   (take! c '(ARROW))
   (define target (take! c '(STRING)))
-  (define comment (if (memq (peek c) '(STRING MULTILINE_STRING)) (list (next! c)) '()))
+  (define comment (if (memq (peek c) (if (published-only?) '(STRING) '(STRING MULTILINE_STRING))) (list (next! c)) '()))
   (define code (if (eq? (peek c) 'CODE) (list (next! c)) '()))
   (finish! c (append (list 'mappingRule) p (list target) comment code)))
 ;; insertRule : STAR path? KW_INSERT (RULESET_REFERENCE | paramRuleSetRef)
@@ -537,7 +540,7 @@
     [(KW_ID) (list 'id (name! c))]
     [(KW_TITLE) (list 'title (take! c '(STRING)))]
     [(KW_DESCRIPTION) (list 'description (take! c '(STRING MULTILINE_STRING)))]
-    [(KW_EXPRESSION) (list 'expression (take! c '(STRING MULTILINE_STRING)))]
+    [(KW_EXPRESSION) (list 'expression (take! c (if (published-only?) '(STRING) '(STRING MULTILINE_STRING))))]
     [(KW_XPATH) (list 'xpath (take! c '(STRING)))]
     [(KW_SEVERITY) (list 'severity (take! c '(CODE)))]
     [(KW_INSTANCEOF) (list 'instanceOf (name! c))]

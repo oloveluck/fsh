@@ -75,18 +75,21 @@ the lexer generator.
 
 **Both against ANTLR, of SUSHI's own grammar** (`tests/antlr-test.rkt`, run where `FSH_ANTLR`
 names antlr-4.13.2-complete.jar; the docs workflow fetches it, pinned by its SHA-256).
-`parser/FSHLexer.g4` and `parser/FSH.g4`, vendored as SUSHI publishes them (`parser/SOURCE.txt`),
+`parser/FSHLexer.g4` and `parser/FSH.g4`, vendored byte for byte as the FSH specification posts
+them (SUSHI v3.8.0's; `parser/SOURCE.txt`),
 given to the ANTLR tool unchanged (it reads them with no warning); its lexer and parser asked of
 109,713 whole documents: the corpus above, every text of up to three of 31 characters, of up to
 four of 12, up to two characters after each mode-changing beginning and after a rule's `*`, every
-pair of words. 108,890 are cut into the same tokens; of those both parsers read 8,117, and the
-rules nest the same way in every one, and both refuse 100,773, at the same token in every one. The
+pair of words. 108,890 are cut into the same tokens; of those both parsers read 8,110, and the
+rules nest the same way in every one, and both refuse 100,780, at the same token in every one. The
 823 others are cut wider here on purpose (`Reference(A | B)` is one token, any word after
 `Characteristics:` an item, any text to the closing quote of `#"…"` a code's): ANTLR refuses all
 823, and each is an error here (fsh/lint says the mistake where it is written). The parser in use
-reads two forms FSH.g4 does not, for fsh/lint to report them (an added element with no short, a
-Mapping's `Target:` unquoted: 231 texts); the comparison holds the parser to FSH.g4 alone. Of the
-101,596 texts ANTLR refuses, none passes here without an error.
+reads three forms FSH.g4 does not: two for fsh/lint to report (an added element with no short, a
+Mapping's `Target:` unquoted: 231 texts), and a `"""` string as an Invariant's `Expression:` or a
+mapping comment, which SUSHI v3.21's grammar reads (11 texts); the comparison holds the parser to
+FSH.g4 alone. Of the 101,603 texts ANTLR refuses, none passes here without an error but four of
+those.
 
 **The SUSHI golden corpus** (hand-authored FSH and JSON pairs): 22/22 compile to their JSON, and 22/22
 survive FSH → FHIR → FSH → FHIR unchanged.

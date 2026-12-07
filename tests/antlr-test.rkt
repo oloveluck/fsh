@@ -120,11 +120,15 @@
      (if (and token (eq? (wide-kind token) 'characteristic)) 'characteristic 'unnamed)]
     [_ 'unnamed]))
 
-;; Where the parser in use reads a text FSH.g4 does not: two forms (parser/descent.rkt's
-;; `published-only?`), each reported by fsh/lint when the text is otherwise FSH.
+;; Where the parser in use reads a text FSH.g4 does not: three forms (parser/descent.rkt's
+;; `published-only?`). The first two are reported by fsh/lint when the text is otherwise FSH:
 ;;   missing-short    an added element with no short (`* x 0..1 string`): FSH.g4 refuses the token
 ;;                    after the rule;
 ;;   unquoted-target  a Mapping's `Target:` as a bare word: FSH.g4 refuses the word.
+;; The third is FSH as SUSHI v3.21.0 and later read it (their FSH.g4 takes it; the specification
+;; posts v3.8.0's, which does not), and is no mistake:
+;;   multiline-string a `"""` string as an Invariant's `Expression:` or a mapping rule's comment:
+;;                    FSH.g4 refuses the string.
 ;; parser-class : Comparison -> Symbol | #f   the class of a text the parser in use reads otherwise
 ;; than with FSH.g4 alone, by where FSH.g4 refuses it ('unnamed: neither); #f when the two readings
 ;; are one
@@ -138,6 +142,8 @@
   (define refused (and (number? at) (findf (lambda (t) (= (cadr t) at)) tokens)))
   (cond [(and (equal? (place strict) (place in-use)) (equal? (reading-skeleton strict) (reading-skeleton in-use))) #f]
         [(and refused (eq? (car refused) 'SEQUENCE) (pair? before) (eq? (car (car before)) 'KW_TARGET)) 'unquoted-target]
+        [(and refused (eq? (car refused) 'MULTILINE_STRING) (pair? before) (memq (car (car before)) '(KW_EXPRESSION STRING)))
+         'multiline-string]
         ;; a rule ends there (at a `*`, an entity's keyword or the end), and it adds an element: after
         ;; its `*`, a path and a cardinality
         [(and (or (not refused) (memq (car refused) (cons 'STAR entity-keywords)))
@@ -265,15 +271,15 @@
 
    ;; what the parser in use reads beyond FSH.g4: of a named class
    (define parser-classes (tally-of (filter values (map parser-class same))))
-   (test-case "the parser in use reads two forms more than FSH.g4"
+   (test-case "the parser in use reads three forms more than FSH.g4"
      (for ([c (in-list same)] #:when (eq? (parser-class c) 'unnamed))
        (check-equal? (place (comparison-in-use c)) (place (comparison-ours c)) (format "~s" (around (comparison-text c) c))))
      (check-equal? (hash-ref parser-classes 'unnamed 0) 0))
 
    ;; whatever the class: a text ANTLR refuses is reported to the program that gives it to this package
    (define refused (filter (lambda (c) (place (comparison-antlr c))) comparisons))
-   (define silent (filter (lambda (c) (null? (errors-of (comparison-text c)))) refused))
-   (test-case "no text ANTLR's lexer or parser refuses is taken here without an error"
+   (define silent (filter (lambda (c) (and (not (eq? (parser-class c) 'multiline-string)) (null? (errors-of (comparison-text c))))) refused))
+   (test-case "no text ANTLR's lexer or parser refuses is taken here without an error, but SUSHI v3.21's multi-line strings"
      (for ([c (in-list silent)])
        (check-true #f (format "refused by ANTLR at ~s, no error here: ~s" (place (comparison-antlr c)) (around (comparison-text c) c)))))
 
@@ -286,10 +292,10 @@
            (length wide)
            (string-join (for/list ([k (in-list '(reference characteristic quoted-code))]) (format "~a ~a" k (hash-ref lexer-classes k 0))) ", ")
            (count (lambda (c) (place (comparison-antlr c))) wide))
-   (printf "  Read otherwise by the parser in use than by FSH.g4 alone, for fsh/lint to say the mistake: ~a texts (~a).\n"
+   (printf "  Read otherwise by the parser in use than by FSH.g4 alone: ~a texts (~a).\n"
            (apply + (hash-values parser-classes))
-           (string-join (for/list ([k (in-list '(missing-short unquoted-target))]) (format "~a ~a" k (hash-ref parser-classes k 0))) ", "))
+           (string-join (for/list ([k (in-list '(missing-short unquoted-target multiline-string))]) (format "~a ~a" k (hash-ref parser-classes k 0))) ", "))
    (printf "  ANTLR refuses ~a texts; ~a of them pass here without an error.\n" (length refused) (length silent))
    ;; TESTING.md says these numbers
    (check-equal? (list (length comparisons) (length same) (of-outcome 'read-alike same) (of-outcome 'refused-alike same))
-                 '(109713 108890 8117 100773))])
+                 '(109713 108890 8110 100780))])
