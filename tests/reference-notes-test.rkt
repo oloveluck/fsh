@@ -76,6 +76,18 @@
                                        "* component contains weight 0..1"
                                        "* component[weight].code = http://loinc.org#29463-7"))])
     (check-regexp-match #rx"is told by `code.coding.code`, and its value is given above it, on `code`.*Slice by `code`" (caddar ns)))
+  ;; several discriminators, the slice told at one of them and given a value below another
+  ;; (FR Core's identifiers, by `system` and `type`): nothing is said — HL7's validator, asked,
+  ;; accepts such a guide's records and refuses only a slice that says nothing at any
+  (check-equal? (apply notes (profile-with "* identifier ^slicing.discriminator[0].type = #pattern"
+                                           "* identifier ^slicing.discriminator[0].path = \"system\""
+                                           "* identifier ^slicing.discriminator[1].type = #pattern"
+                                           "* identifier ^slicing.discriminator[1].path = \"type\""
+                                           "* identifier ^slicing.rules = #open"
+                                           "* identifier contains finess 0..1"
+                                           "* identifier[finess].system = \"https://finess.esante.gouv.fr\""
+                                           "* identifier[finess].type.coding.system = \"http://example.org/types\""))
+                '())
   ;; told at its discriminator: nothing is said
   (check-equal? (apply notes (profile-with "* component ^slicing.discriminator.type = #pattern"
                                            "* component ^slicing.discriminator.path = \"code\""

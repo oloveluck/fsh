@@ -1114,3 +1114,36 @@ every path it walks, and that list was rebuilt at each call. It is remembered pe
 CPU time outside collection, the minimum of three compiles, three alternations of the memo off and
 on in one build: mCODE 4.0.0 961-1,128 -> 866-914 ms, IPS 2.0.1 511-572 -> 376-383 ms. No file
 of this package changed; every floor where it was.
+
+## What an instance holds beyond what it writes, as SUSHI writes it (2026-12-07)
+The owner, of the gaps the guide-language work had named: "These should be dealt with." The one
+of this compiler: an Instance that writes `* component[systolic].valueQuantity.value = 128`
+under a profile that fixes the unit, system and code of that slice's quantity had the number
+alone, and `raco fsh check` then refused the example for the three required elements. SUSHI
+3.21.1 was installed again (npm, a scratch directory) and run on the same texts; every case of
+`tests/sushi-alignment-test.rkt`'s new test is what it wrote. Four things, in `instance.rkt`:
+- **An element the instance writes into has what its profile gives the required children
+  there** (`with-implied`, `implied-below`, `child-key`; `fill-used-patterns` is now the root's
+  `implied-below`): a slice's typed choice (the case above), an optional element written into
+  (`valueQuantity.value` under `* valueQuantity.unit = "kg" (exactly)`, `1..1`; `method.coding`
+  under a required fixed `method.text`), each ENTRY of a list (`category.coding` under a
+  required fixed `category.text`), at every depth. An optional element the instance leaves out
+  has nothing, as before. It merged only the pattern on the written element itself.
+- **A choice narrowed to one type is held under that type's key** (`single-type-key`:
+  `value[x]` only Quantity is `valueQuantity`): in `required-children`, and in `assign-required*`
+  for a required choice the instance does not write (`* value[x] 1..1` with a required fixed
+  unit: `valueQuantity: {unit}`; it was an error, "`Observation.value[x]` is required").
+- **An element that may repeat is a list, whatever the profile narrows it to** (`repeats?`,
+  `path-kind`): `* category 1..1` with an assigned value was written as ONE OBJECT, which is no
+  FHIR JSON (found by the validator's new check of that shape, fhir's CLAUDE.md). Which an
+  element is, is its type's own definition (the registered types), else `base.max`, else `max`.
+- **A datatype's own required element** (`required-in?`: an Annotation's `text`), which a
+  profile that assigns it does not restate, is required.
+And in `compile.rkt`: the warning for a slice whose value is given beside its discriminator
+(`slice-value-checks!`) is not said of a slice told at ANOTHER discriminator of the slicing —
+HL7's validator, asked with variants of FR Core's profile, refuses only a slice that says
+nothing at any (`tests/reference-notes-test.rkt`).
+Every corpus floor where it was (IPS 109/111, mCODE 345/348, Plan-Net 104/105, HRex 46/46,
+Genomics 136/137, GoFSH 117 and 348, importer 514/515, golden 22/22): no published guide's
+instance leans on the difference. fhir-examples' `examples/guide-language/fsh-examples/` writes
+the demo guide's diary in FSH, checked in the guide's context.

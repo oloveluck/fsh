@@ -215,4 +215,100 @@
      (check-equal? (element h "Observation.component:hemoglobin.value[x]:valueQuantity")
                    (hasheq 'id "Observation.component:hemoglobin.value[x]:valueQuantity" 'path "Observation.component.value[x]"
                            'sliceName "valueQuantity" 'min 0 'max "1" 'type (list (hasheq 'code "Quantity"))))
-     (check-equal? (hash-ref (element h "Observation.component:hemoglobin.value[x]:valueQuantity.code") 'patternCode) "g/dL"))])
+     (check-equal? (hash-ref (element h "Observation.component:hemoglobin.value[x]:valueQuantity.code") 'patternCode) "g/dL"))
+   ;; What an instance holds beyond what it writes (2026-12-07): each expectation is what SUSHI
+   ;; 3.21.1 wrote for the same text. An element the instance writes into has the values its
+   ;; profile gives the REQUIRED children there — in a slice's typed choice, in an optional
+   ;; element, in each entry of a list; one it leaves out, when optional, has none. And an element
+   ;; that may repeat is a list, whatever the profile narrows it to.
+   (test-case "what an instance holds beyond what it writes, as SUSHI writes it"
+     (define rs
+       (compiled "Alias: $loinc = http://loinc.org" "Alias: $ucum = http://unitsofmeasure.org"
+                 "Profile: Reading" "Parent: Observation"
+                 "* category 1..1"
+                 "* category = http://terminology.hl7.org/CodeSystem/observation-category#vital-signs"
+                 "* component ^slicing.discriminator.type = #pattern"
+                 "* component ^slicing.discriminator.path = \"code\""
+                 "* component ^slicing.rules = #open"
+                 "* component contains systolic 1..1"
+                 "* component[systolic].code = $loinc#8480-6"
+                 "* component[systolic].value[x] 1..1"
+                 "* component[systolic].value[x] only Quantity"
+                 "* component[systolic].valueQuantity.unit = \"mmHg\" (exactly)"
+                 "* component[systolic].valueQuantity.unit 1..1"
+                 "* component[systolic].valueQuantity.system = $ucum (exactly)"
+                 "* component[systolic].valueQuantity.system 1..1"
+                 "* component[systolic].valueQuantity.code = #mm[Hg] (exactly)"
+                 "* component[systolic].valueQuantity.code 1..1"
+                 ""
+                 "Profile: Weight" "Parent: Observation"
+                 "* value[x] only Quantity"
+                 "* valueQuantity.unit = \"kg\" (exactly)"
+                 "* valueQuantity.unit 1..1"
+                 "* method.text = \"scale\" (exactly)"
+                 "* method.text 1..1"
+                 "* interpretation 0..1"
+                 ""
+                 "Profile: Weight2" "Parent: Observation"
+                 "* value[x] 1..1"
+                 "* value[x] only Quantity"
+                 "* valueQuantity.unit = \"kg\" (exactly)"
+                 "* valueQuantity.unit 1..1"
+                 "* valueQuantity.code = #kg"
+                 "* category 1..1"
+                 "* category.text = \"vitals\" (exactly)"
+                 "* category.text 1..1"
+                 "* note 0..1"
+                 "* note.text = \"n\""
+                 "* referenceRange 1..1"
+                 "* referenceRange.low = 1 'kg'"
+                 "* referenceRange.low 1..1"
+                 "* referenceRange.text = \"normal\""
+                 ""
+                 "Instance: reading" "InstanceOf: Reading" "Usage: #example"
+                 "* status = #final" "* code.text = \"bp\""
+                 "* component[systolic].valueQuantity.value = 128"
+                 ""
+                 "Instance: written" "InstanceOf: Weight" "Usage: #example"
+                 "* status = #final" "* code.text = \"weight\""
+                 "* valueQuantity.value = 70"
+                 "* method.coding = $loinc#1-8"
+                 ""
+                 "Instance: unwritten" "InstanceOf: Weight" "Usage: #example"
+                 "* status = #final" "* code.text = \"weight\""
+                 "* interpretation.text = \"fine\""
+                 ""
+                 "Instance: required" "InstanceOf: Weight2" "Usage: #example"
+                 "* status = #final" "* code.text = \"weight\""
+                 ""
+                 "Instance: entries" "InstanceOf: Weight2" "Usage: #example"
+                 "* status = #final" "* code.text = \"weight\""
+                 "* valueQuantity.value = 3"
+                 "* category.coding = http://terminology.hl7.org/CodeSystem/observation-category#vital-signs"
+                 "* note.authorString = \"me\""
+                 "* referenceRange.high = 9 'kg'"))
+     (define (of id . keys) (for/hasheq ([k (in-list keys)]) (values k (hash-ref (named rs id) k 'absent))))
+     (define vital (hasheq 'system "http://terminology.hl7.org/CodeSystem/observation-category" 'code "vital-signs"))
+     (define (kg n) (hasheq 'value n 'code "kg" 'system "http://unitsofmeasure.org"))
+     ;; a slice's typed choice: the unit, system and code the slice fixes; `category 1..1` is a list
+     (check-equal? (of "reading" 'category 'component)
+                   (hasheq 'category (list (hasheq 'coding (list vital)))
+                           'component (list (hasheq 'code (hasheq 'coding (list (hasheq 'system "http://loinc.org" 'code "8480-6")))
+                                                    'valueQuantity (hasheq 'value 128 'unit "mmHg" 'system "http://unitsofmeasure.org" 'code "mm[Hg]")))))
+     ;; optional elements the instance writes into
+     (check-equal? (of "written" 'valueQuantity 'method)
+                   (hasheq 'valueQuantity (hasheq 'value 70 'unit "kg")
+                           'method (hasheq 'text "scale" 'coding (list (hasheq 'system "http://loinc.org" 'code "1-8")))))
+     ;; … and the same ones left out; an element narrowed to 0..1 that may repeat is a list
+     (check-equal? (of "unwritten" 'valueQuantity 'method 'interpretation)
+                   (hasheq 'valueQuantity 'absent 'method 'absent 'interpretation (list (hasheq 'text "fine"))))
+     ;; required and not written: a choice narrowed to one type, a list's one entry
+     (check-equal? (of "required" 'valueQuantity 'category 'referenceRange 'note)
+                   (hasheq 'valueQuantity (hasheq 'unit "kg") 'category (list (hasheq 'text "vitals"))
+                           'referenceRange (list (hasheq 'low (kg 1))) 'note 'absent))
+     ;; each entry of a list the instance writes; a datatype's own required element (Annotation.text)
+     (check-equal? (of "entries" 'valueQuantity 'category 'referenceRange 'note)
+                   (hasheq 'valueQuantity (hasheq 'value 3 'unit "kg")
+                           'category (list (hasheq 'text "vitals" 'coding (list vital)))
+                           'referenceRange (list (hasheq 'low (kg 1) 'high (kg 9)))
+                           'note (list (hasheq 'text "n" 'authorString "me")))))])

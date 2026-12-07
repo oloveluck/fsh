@@ -692,21 +692,54 @@
   (fill-embedded-profiles (assign-required* (fill-used-patterns (fill-slice-children js elements positions) elements) elements)
                           elements positions embedded-positions))
 ;; fill-used-patterns : jsexpr elements -> jsexpr   a single-valued element the instance WROTE holds
-;; the pattern its profile pins there, required or not (SUSHI assigns the fixed values of every
-;; element a rule's path passes through): Genomics Reporting's TMB pins the unit of `valueQuantity`
-;; (system and code), an optional type slice, and its instances write `valueQuantity.value` alone.
-;; What the instance wrote stays; the pattern's other keys are added (merge-pattern). Elements are
-;; `Type.name` and the type slices of a choice, `Type.name[x]:nameType`, whose key is the slice's.
+;; what its profile says of it, required or not (SUSHI assigns the implied values of every element
+;; a rule's path passes through): the pattern pinned on it — Genomics Reporting's TMB pins the unit
+;; of `valueQuantity` (system and code), an optional type slice, and its instances write
+;; `valueQuantity.value` alone — and the values its REQUIRED children are given
+;; (`* valueQuantity.code = #kg (exactly)` with `* valueQuantity.code 1..1`: an instance that
+;; writes `valueQuantity.value` has the code; one that writes no value has neither), at every depth.
+;; What the instance wrote stays (merge-pattern). Elements are `Type.name`, a choice narrowed to
+;; one type, `Type.name[x]`, and the type slices of a choice, `Type.name[x]:nameType`.
 (define (fill-used-patterns js elements)
-  (define type (hash-ref js 'resourceType))
-  (define rx (pregexp (string-append "^" (regexp-quote type) "[.]([A-Za-z]+)(?:\\[x\\]:([A-Za-z]+))?$")))
-  (for/fold ([js js]) ([(id e) (in-hash elements)])
-    (define m (regexp-match rx id))
-    (define key (and m (string->symbol (or (caddr m) (cadr m)))))
-    (define pin (and key (hash? (hash-ref js key #f)) (pinned-value e)))
-    (if (hash? pin)
-        (hash-update js key (lambda (written) (merge-pattern written pin)))
-        js)))
+  (implied-below js elements (hash-ref js 'resourceType)))
+;; child-key : element rest -> symbol|#f   the JSON key under which an object holds the single
+;; value of the element whose id ends `rest` (the part after its parent's id): a plain name; a
+;; choice's type slice (`value[x]:valueQuantity`: the slice's name); a choice narrowed to one type
+;; (`value[x]` only Quantity: valueQuantity). #f for anything deeper, and for a named slice of a
+;; list (which entry it is, is not told by a key).
+(define (child-key e rest)
+  (define m (regexp-match #px"^([A-Za-z]+)(\\[x\\])?(?::([^.]+))?$" rest))
+  (cond [(not m) #f]
+        [(and (caddr m) (cadddr m)) (string->symbol (cadddr m))]
+        [(caddr m) (single-type-key e (cadr m))]
+        [(cadddr m) #f]
+        [else (string->symbol (cadr m))]))
+;; single-type-key : element name -> symbol|#f   `value` + the ONE type the choice element allows
+(define (single-type-key e name)
+  (define ts (hash-ref e 'type '()))
+  (define code (and (list? ts) (pair? ts) (null? (cdr ts)) (hash? (car ts)) (hash-ref (car ts) 'code #f)))
+  (and (string? code) (regexp-match? #px"^[A-Za-z][A-Za-z0-9]*$" code)
+       (string->symbol (string-append name (string-upcase (substring code 0 1)) (substring code 1)))))
+;; with-implied : jsexpr elements id -> jsexpr   an object the instance wrote at the element `id`,
+;; holding what the profile pins there and gives its required children, and each single-valued
+;; object inside it likewise
+(define (with-implied written elements id)
+  (define implied (required-entry elements id))
+  (implied-below (if (hash? implied) (merge-pattern written implied) written) elements id))
+;; implied-below : jsexpr elements id -> jsexpr   the objects `written` holds for the children of
+;; `id`, each `with-implied`: a single value, and every entry of a list (an entry holds what the
+;; element says of all its entries — `* category.text 1..1` with `* category.text = "vitals"`: an
+;; instance that writes `category.coding` has the text; a named slice's entry has had what its
+;; slice says already, fill-slice-children)
+(define (implied-below written elements id)
+  (define prefix (string-append id "."))
+  (for/fold ([o written]) ([(cid e) (in-hash elements)])
+    (define key (and (string-prefix? cid prefix) (child-key e (substring cid (string-length prefix)))))
+    (define held (and key (hash-ref o key #f)))
+    (cond [(hash? held) (hash-set o key (with-implied held elements cid))]
+          [(and (list? held) (pair? held) (not (memq key '(extension modifierExtension contained))))
+           (hash-set o key (for/list ([x (in-list held)]) (if (hash? x) (with-implied x elements cid) x)))]
+          [else o])))
 ;; fill-embedded-profiles : jsexpr elements positions -> jsexpr   a Resource-typed element of a used
 ;; slice (`parameter[Consent].resource only HRexConsent`) holds an embedded resource: it gets the
 ;; required values of the profile the slice names, as SUSHI fills it (the profile's own, by its id;
@@ -767,9 +800,13 @@
        (define pinned (let ([v (and slice-el (pinned-value slice-el))]) (and (hash? v) v)))
        ;; the slice's own pattern, then its required children's (a pattern merges: what the instance
        ;; wrote stays, the pattern's codings ahead of it)
-       (define entry (merge-pattern (merge-pattern (if (and ext-url (not (hash-has-key? en 'url))) (hash-set en 'url ext-url) en)
-                                                   (or pinned (hasheq)))
-                                    (if slice-el (required-children elements (hash-ref slice-el 'id slice-id)) (hasheq))))
+       ;; … and what the slice says of each single-valued object the entry holds
+       ;; (`component[systolic].valueQuantity.value = 128`: the unit the slice fixes)
+       (define entry
+         (let ([merged (merge-pattern (merge-pattern (if (and ext-url (not (hash-has-key? en 'url))) (hash-set en 'url ext-url) en)
+                                                     (or pinned (hasheq)))
+                                      (if slice-el (required-children elements (hash-ref slice-el 'id slice-id)) (hasheq)))])
+           (if slice-el (implied-below merged elements (hash-ref slice-el 'id slice-id)) merged)))
        (hash-set js field (for/list ([x (in-list lst)] [i (in-naturals)]) (if (= i (cdr pos)) entry x)))])))
 ;; by-slice-name : fsh-step type elements -> fsh-step
 ;; A step into `extension` (or `modifierExtension`) at the top of an instance, bracketed with what
@@ -870,12 +907,16 @@
   (for/or ([(k v) (in-hash e)]) (and (regexp-match? #rx"^(fixed|pattern)" (symbol->string k)) v)))
 (define (required? e)
   (let ([mn (hash-ref e 'min 0)]) (and (number? mn) (>= mn 1))))
-;; required-in? : elements id -> boolean   the element's min, else (inside a slice) the unsliced element's
+;; required-in? : elements id -> boolean   the element's min, else (inside a slice) the unsliced
+;; element's, else its datatype's own definition (`note.text`: an Annotation's text is 1..1, which
+;; a profile that assigns it does not repeat)
 (define (required-in? elements id)
   (define e (hash-ref elements id (hash)))
-  (if (hash-has-key? e 'min)
-      (required? e)
-      (required? (hash-ref elements (regexp-replace* #rx":[^.]+" id "") (hash)))))
+  (define plain (regexp-replace* #rx":[^.]+" id ""))
+  (define unsliced (hash-ref elements plain (hash)))
+  (cond [(hash-has-key? e 'min) (required? e)]
+        [(hash-has-key? unsliced 'min) (required? unsliced)]
+        [else (eq? (path-kind plain) 'single)]))
 ;; required-entry : elements id -> jsexpr|#f   the value SUSHI builds for a required element: its pin,
 ;; completed by its required children; #f when nothing below it is pinned
 (define (required-entry elements id)
@@ -894,10 +935,16 @@
     (for*/fold ([g (hash)]) ([(cid el) (in-hash elements)]
                              [rest (in-value (and (string-prefix? cid prefix) (substring cid (string-length prefix))))]
                              [m (in-value (and rest (regexp-match #px"^([A-Za-z]+(?:\\[x\\])?)(?::([^.]+))?$" rest)))]
-                             #:when (and m (required-in? elements cid) (not (member (cadr m) '("extension" "modifierExtension" "id")))
-                                         (or (not (regexp-match? #rx"\\[x\\]$" (cadr m))) (caddr m)))
+                             #:when (and m (required-in? elements cid) (not (member (cadr m) '("extension" "modifierExtension" "id"))))
+                             ;; a choice is held under a key: its type slice's name, else
+                             ;; (narrowed to one type) the name that type gives it
+                             [slot (in-value (cond [(not (regexp-match? #rx"\\[x\\]$" (cadr m))) (caddr m)]
+                                                   [(caddr m) (caddr m)]
+                                                   [else (let ([k (single-type-key el (substring (cadr m) 0 (- (string-length (cadr m)) 3)))])
+                                                           (and k (symbol->string k)))]))]
+                             #:when (or slot (not (regexp-match? #rx"\\[x\\]$" (cadr m))))
                              [v (in-value (required-entry elements cid))] #:when v)
-      (hash-update g (cadr m) (lambda (l) (cons (cons (caddr m) v) l)) '())))
+      (hash-update g (cadr m) (lambda (l) (cons (cons slot v) l)) '())))
   (for*/hasheq ([(name vs) (in-hash groups)]
                 [kv (in-list
                      (cond
@@ -925,32 +972,56 @@
         [(and (list? a) (list? b))
          (append (filter (lambda (x) (not (ormap (lambda (y) (json-subset? x y)) a))) b) a)]
         [else a]))
-;; repeats? : elements id -> boolean   the element at `id` repeats: its max, else the base model's
+;; repeats? : elements id -> boolean   is the element at `id` written as a list? That is a fact of
+;; the BASE definition, not of the profile: FHIR JSON writes an element that may repeat as a list
+;; whatever a profile narrows it to (`* category 1..1` with an assigned value was written as one
+;; object, which is no FHIR JSON; SUSHI writes `[ … ]`). So: the type's own definition (the
+;; registered types), else the element's `base.max`, else its max.
 (define (repeats? elements id)
-  (define mx (let ([el (hash-ref elements (regexp-replace* #rx":[^.]+" id "") #f)]) (and el (hash-ref el 'max #f))))
-  (cond [(equal? mx "*") #t]
-        [(and (string? mx) (string->number mx)) => (lambda (n) (> n 1))]
-        [else (path-repeats? (regexp-replace* #rx":[^.]+" id ""))]))
-;; path-repeats? : "Type.a.b" -> boolean   via the registered tower
-(define (path-repeats? path)
+  (define plain (regexp-replace* #rx":[^.]+" id ""))
+  (define el (hash-ref elements plain #f))
+  (define (many? mx) (cond [(equal? mx "*") #t]
+                           [(and (string? mx) (string->number mx)) => (lambda (n) (> n 1))]
+                           [else #f]))
+  (define by-type (path-kind plain))
+  (cond [by-type (eq? by-type 'list)]
+        [(and el (hash? (hash-ref el 'base #f)) (string? (hash-ref (hash-ref el 'base) 'max #f)))
+         (many? (hash-ref (hash-ref el 'base) 'max))]
+        [else (many? (and el (hash-ref el 'max #f)))]))
+;; path-kind : "Type.a.b" -> 'list | 'single | 'optional | #f   via the registered types: a list, one
+;; required value, one optional value; #f where they do not say
+(define (path-kind path)
   (define steps (string-split path "."))
-  (define parent (if (= (length steps) 2)
-                     (car steps)
-                     (element-fhir-type (string->symbol (car steps)) (string-join (drop-right (cdr steps) 1) "."))))
-  (and parent (pair? (cdr steps))
-       (let-values ([(k _) (field-info (string->symbol parent) (string->symbol (last steps)))]) (eq? k 'list))))
+  (define parent (cond [(< (length steps) 2) #f]
+                       [(= (length steps) 2) (car steps)]
+                       [else (element-fhir-type (string->symbol (car steps)) (string-join (drop-right (cdr steps) 1) "."))]))
+  (and parent
+       ;; (a type or an element the registered types do not have answers an unknown field type)
+       (let-values ([(k ft) (field-info (string->symbol parent) (string->symbol (regexp-replace #rx"\\[x\\]$" (last steps) "")))])
+         (cond [(equal? ft (vector 'unknown)) #f]
+               [(eq? k 'list) 'list]
+               [(eq? k 'single) 'single]
+               [else 'optional]))))
 (define (assign-required* js elements)
   (define type (hash-ref js 'resourceType))
   (define rx (pregexp (string-append "^" (regexp-quote type) "[.]([A-Za-z]+)(?::([^.]+))?$")))
   (define (sliced-required? field)
     (define p (string-append type "." field ":"))
     (for/or ([(id e) (in-hash elements)]) (and (string-prefix? id p) (required? e) (required-entry elements id) #t)))
+  (define choice-rx (pregexp (string-append "^" (regexp-quote type) "[.]([A-Za-z]+\\[x\\](?::[^.]+)?)$")))
   (for/fold ([js js]) ([(id e) (in-hash elements)])
     (define m (regexp-match rx id))
-    (define value (and m (required? e) (not (member (cadr m) '("extension" "modifierExtension" "id" "meta")))
-                       (required-entry elements id)))
+    ;; a required choice the instance does not write, narrowed to one type or by its type slice
+    ;; (`* value[x] 1..1`, `only Quantity`, a required fixed unit): the value under that type's key
+    (define choice (and (not m) (required? e) (regexp-match choice-rx id)))
+    (define choice-key (and choice (child-key e (cadr choice))))
+    (define value (cond [m (and (required? e) (not (member (cadr m) '("extension" "modifierExtension" "id" "meta")))
+                                (required-entry elements id))]
+                        [choice-key (required-entry elements id)]
+                        [else #f]))
     (cond
       [(not value) js]
+      [choice-key (if (hash-has-key? js choice-key) js (hash-set js choice-key value))]
       [(caddr m)                                                ; a required slice
        (define field (string->symbol (cadr m)))
        (define cur (let ([v (hash-ref js field '())]) (if (list? v) v (list v))))

@@ -443,7 +443,15 @@
            #:when (and (hash-ref sl 'sliceName #f)
                        (equal? (hash-ref sl 'id #f) (format "~a:~a" (hash-ref el 'id "") (hash-ref sl 'sliceName))))
            [at (in-value (format "~a.~a" (hash-ref sl 'id) dp))]
-           #:unless (let ([on (element-at at)]) (and on (told? on))))
+           #:unless (let ([on (element-at at)]) (and on (told? on)))
+           ;; a slice told at ANOTHER discriminator of the slicing is told by that one (HL7's
+           ;; validator refuses only a slice that says nothing at any: FR Core's identifiers,
+           ;; sliced by `system` and `type`, are accepted with a value below `type`)
+           #:unless (for/or ([other (in-list (let ([ds (hash-ref slicing 'discriminator '())]) (if (list? ds) ds '())))])
+                      (define path (and (hash? other) (hash-ref other 'path #f)))
+                      (and (string? path) (not (equal? path dp))
+                           (let ([on (if (equal? path "$this") sl (element-at (format "~a.~a" (hash-ref sl 'id) path)))])
+                             (and on (told? on))))))
       (define leaf (let ([m (regexp-match #px"[.]([^.]+)$" (hash-ref el 'id ""))]) (if m (cadr m) (hash-ref el 'id ""))))
       (define name (hash-ref sl 'sliceName))
       (define below
