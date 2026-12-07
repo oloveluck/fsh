@@ -1341,3 +1341,10 @@ box, a token rebuilt three times) was most of a parse.
   docs workflow). A method note: HEAD's parse was compared by loading a `git archive` copy of the
   package through `PLTCOLLECTS="<copy>:"` (collection paths come before the package links), never
   by stashing the working tree.
+- **Found by the family suites after this entry, and fixed**: the lint said only errors until this
+  entry added a WARNING (a flag keyword as an added element's type), and `compile-project` took
+  ANY diagnostic of parsing as a reason to compile nothing: one warning dropped the whole project,
+  no error, exit 0 (`raco fsh` wrote 0 artifacts). fhir-examples' comparison with SUSHI caught it
+  (21 held-out texts where SUSHI's error — MS on a custom resource's element — went unsaid). Only
+  an error stops the compile now; a warning is said beside what compiles (project.rkt's test).
+

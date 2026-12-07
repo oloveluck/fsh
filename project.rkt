@@ -17,7 +17,7 @@
          (only-in fhir/sd/sd-index current-sd-packages)
          (only-in fhir/spec-package spec-package-path)
          (only-in "types.rkt" types-module core-package)
-         (only-in fhir/diagnostic diagnostic loc loc-source loc-line diagnostic-loc diagnostic-message)
+         (only-in fhir/diagnostic diagnostic loc loc-source loc-line diagnostic-loc diagnostic-message diagnostic-severity)
          (only-in "compile.rkt" compile-doc/diagnostics entity-label emit-snapshot? canonical-base fsh-fhir-version instance-id)
          (only-in "context.rkt" fsh-config-status fsh-config-version)
          (only-in "yaml.rkt" yref yaml-boolean)
@@ -140,8 +140,13 @@
       (define-values (es ds) (parse-fsh-doc/diagnostics (hash-ref texts (path->string f)) #:source (path->string f)))
       (values (append located (if ctx? (filter (lambda (l) (not (fsh-instance? (car l)))) es) es))
               (append errors (if ctx? '() ds)))))
+  ;; an ERROR in parsing (or the lint's) stops the compile; a warning is said beside what compiles
+  ;; (the lint said only errors until it warned of a flag where a type stands: a warning then
+  ;; dropped the whole project, with no error and exit 0)
+  (define parse-warnings (filter (lambda (d) (not (eq? (diagnostic-severity d) 'error))) parse-errors))
   (cond
-    [(pair? parse-errors) (project cfg fhir-version files texts located '() (append parse-errors map-diags) missing sd-packages maps)]
+    [(ormap (lambda (d) (eq? (diagnostic-severity d) 'error)) parse-errors)
+     (project cfg fhir-version files texts located '() (append parse-errors map-diags) missing sd-packages maps)]
     [else
      (define-values (out errors rule-diags)
        (parameterize ([emit-snapshot? snapshot?]
@@ -167,7 +172,8 @@
      ;; rule-level diagnostics (an unknown element, …) first, then entities that failed outright
      (define (own-diagnostic? d) (let ([l (diagnostic-loc d)]) (not (and l (loc-source l) (for/or ([f (in-list ctx-files)]) (equal? (loc-source l) (path->string f)))))))
      (project cfg fhir-version files texts located (append out structuremaps)
-              (append (filter own-diagnostic? (map placed rule-diags))
+              (append parse-warnings
+                      (filter own-diagnostic? (map placed rule-diags))
                       (filter own-diagnostic? (duplicate-id-diagnostics located))
                       (for/list ([e (in-list errors)])
                         (diagnostic 'fsh 'compile 'error (format "~a: ~a" (car e) (exn-message (cdr e))) (hash-ref at (car e) #f)))
@@ -316,3 +322,21 @@
   (check-equal? (map-files ed) '())
   (check-equal? (project-diagnostics (compile-project ed #:fhir-version "4.0.1")) '())
   (delete-directory/files ed))
+
+(module+ test
+  ;; a lint WARNING is said beside what compiles: it does not drop the project. The lint said only
+  ;; errors until it warned of a flag where a type stands (`* address 1..* N TU "short"`), and then
+  ;; one warning compiled nothing — no error, exit 0 — and SUSHI's own error on the same text (MS on
+  ;; a custom resource's element) went unsaid
+  (define wp (make-temporary-directory))
+  (call-with-output-file (build-path wp "a.fsh")
+    (λ (o) (void (write-string "Resource: TestResource\n* isValid 1..1 MS boolean \"is it valid?\"\n* address 1..* N TU \"current addresses\" \"x\"\n" o))))
+  (define wpj (compile-project wp #:fhir-version "4.0.1"))
+  (check-equal? (map diagnostic-severity (project-diagnostics wpj)) '(warning error))
+  (check-regexp-match #rx"MustSupport \\(MS\\) is not permitted in a custom resource" (diagnostic-message (cadr (project-diagnostics wpj))))
+  (call-with-output-file (build-path wp "a.fsh") #:exists 'truncate
+    (λ (o) (void (write-string "Resource: TestResource\n* address 1..* N TU \"current addresses\" \"x\"\n" o))))
+  (define wpk (compile-project wp #:fhir-version "4.0.1"))
+  (check-equal? (map diagnostic-severity (project-diagnostics wpk)) '(warning))
+  (check-equal? (length (project-artifacts wpk)) 1)
+  (delete-directory/files wp))
