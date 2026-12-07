@@ -49,15 +49,44 @@ tree the hand-written one gives, or refuses at the token it refuses at. It is he
 entities, each rule at the same place, the same diagnostics), over every vendored guide's FSH, the
 golden corpus, SUSHI's importer texts, the guides' FSH blocks, every value form in every place a
 value stands, 2,000 generated entities (one in four broken), a group for each form that takes more
-than a token to read, 14,828 entities with one token removed, doubled, swapped or replaced, 4,000
+than a token to read, 14,824 entities with one token removed, doubled, swapped or replaced, 4,000
 token soups, and every sequence of up to two tokens of each of the 83 kinds of token after each
 entity's keyword and after a rule's `*` (43,243), with longer sequences over the kinds a rule
-holds (40,306). 0 disagreements. One form is read otherwise than brag's parser reads it, on
-purpose, and the test counts it: `codes from valueset A and system and where and x` is the value
-sets A, `system`, `where` and x, as the official grammar's loop takes them; brag's parser answers
-that or "the system `and`, filtered `where and x`" by whether the names before `and system` are
-even or odd in number (75 of the test's 150 such texts). The test also checks that parsing FSH
-loads neither the grammar nor brag's parser.
+holds (40,306). 0 disagreements. Two forms are read otherwise than brag's parser reads them, as
+ANTLR's parser reads FSH.g4 (below), and the test counts them: `codes from valueset A and system
+and where and x` is the value sets A, `system`, `where` and x (brag's parser answers that or "the
+system `and`, filtered `where and x`" by whether the names before `and system` are even or odd in
+number: 75 of the test's 150 such texts); and in a RuleSet `* insert R(x)` is an insertRule with no
+path, where brag's parser answers a codeInsertRule with no code (34 token lists). The test also
+checks that parsing FSH loads neither the grammar nor brag's parser.
+
+**The tokenizer against the published token rules** (`tests/lexer-test.rkt`). FSH is tokenized
+by hand (`parser/lexer.rkt`), a character at a time; SUSHI's FSHLexer.g4, modes and all, is
+published as the rules of a generated lexer (`parser/lexer-rules.rkt`), loaded by this test alone.
+The two give the same tokens (kind, value, offset, line, column, span, and the spaces and comments
+among them) or refuse the same text with the same diagnostic, over 1,716,310 texts: the guides'
+files (also with Windows line ends), the importer texts, blocks, values, generated entities and
+the forms of more than a token (also with Windows line ends), 50,476 of them with one token
+changed, 20,000 character soups, every text of up to four of 31 characters (one of each kind the
+rules tell apart: 954,304), of up to five of 12 (271,452), of up to three of 22 after each of 34
+beginnings that change the lexer's mode (379,270), and every pair of 83 words, joined and apart.
+0 differ. A program that parses FSH, right and wrong, has declared neither the published rules nor
+the lexer generator.
+
+**Both against ANTLR, of SUSHI's own grammar** (`tests/antlr-test.rkt`, run where `FSH_ANTLR`
+names antlr-4.13.2-complete.jar; the docs workflow fetches it, pinned by its SHA-256).
+`parser/FSHLexer.g4` and `parser/FSH.g4`, vendored as SUSHI publishes them (`parser/SOURCE.txt`),
+given to the ANTLR tool unchanged (it reads them with no warning); its lexer and parser asked of
+109,713 whole documents: the corpus above, every text of up to three of 31 characters, of up to
+four of 12, up to two characters after each mode-changing beginning and after a rule's `*`, every
+pair of words. 108,890 are cut into the same tokens; of those both parsers read 8,117, and the
+rules nest the same way in every one, and both refuse 100,773, at the same token in every one. The
+823 others are cut wider here on purpose (`Reference(A | B)` is one token, any word after
+`Characteristics:` an item, any text to the closing quote of `#"…"` a code's): ANTLR refuses all
+823, and each is an error here (fsh/lint says the mistake where it is written). The parser in use
+reads two forms FSH.g4 does not, for fsh/lint to report them (an added element with no short, a
+Mapping's `Target:` unquoted: 231 texts); the comparison holds the parser to FSH.g4 alone. Of the
+101,596 texts ANTLR refuses, none passes here without an error.
 
 **The SUSHI golden corpus** (hand-authored FSH and JSON pairs): 22/22 compile to their JSON, and 22/22
 survive FSH → FHIR → FSH → FHIR unchanged.

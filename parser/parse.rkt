@@ -14,7 +14,7 @@
 ;;; loaded by the tests alone, which hold the two to one answer (tests/descent-test.rkt); the
 ;;; `grammar` submodule below is the published grammar's side of that.
 
-(require (only-in brag/support token-struct? token-struct-type token-struct-val token-struct-skip?
+(require (only-in "token.rkt" token-struct? token-struct-type token-struct-val token-struct-skip?
                   token-struct-offset token-struct-line token-struct-column token-struct-span)
          (only-in fhir/diagnostic raise-diagnostic exn->diagnostic exn:fail:diagnostic? exn:fail:diagnostic-diagnostic
                   refusal-diagnostic loc diagnostic diagnostic? attach-loc! diagnostic-loc diagnostic-message diagnostic-lang diagnostic-phase diagnostic-severity loc-line)
@@ -43,11 +43,7 @@
   '(KW_ALIAS KW_PROFILE KW_EXTENSION KW_INSTANCE KW_INVARIANT KW_VALUESET
     KW_CODESYSTEM KW_RULESET KW_MAPPING KW_LOGICAL KW_RESOURCE))
 
-(define (collect-tokens str)
-  (define next (tokenize (open-input-string str)))
-  (let loop ([acc '()])
-    (define t (next))
-    (if (or (void? t) (eof-object? t)) (reverse acc) (loop (cons t acc)))))
+(define (collect-tokens str) (tokenize str))
 
 (define (real-tok? t) (not (token-struct-skip? t)))
 (define (ttype t) (token-struct-type t))
@@ -158,7 +154,10 @@
 (define (parse-chunk toks source reader)
   (define reals (filter real-tok? toks))
   (cond
-    [(param-ruleset? reals) (capture-param-ruleset reals)]
+    [(param-ruleset? reals)
+     (define at (param-ruleset-refused-at reals))
+     (when at (raise-diagnostic (refusal reals (refused at) source)))
+     (capture-param-ruleset reals)]
     [else
      (define tree (reader reals))
      (when (refused? tree) (raise-diagnostic (refusal reals tree source)))
@@ -264,6 +263,22 @@
   (and (pair? reals) (eq? (ttype (car reals)) 'KW_RULESET)
        (pair? (cdr reals)) (eq? (ttype (cadr reals)) 'PARAM_RULESET_REFERENCE)))
 
+;; param-ruleset-refused-at : tokens -> Nat | #f   a parameterized RuleSet's definition is not parsed
+;; (its body is any tokens, read where it is inserted), but it has the form FSH.g4 gives it:
+;;   paramRuleSet : KW_RULESET paramRuleSetRef paramRuleSetContent
+;;   paramRuleSetRef : PARAM_RULESET_REFERENCE parameter* lastParameter
+;;   paramRuleSetContent : STAR ~(an entity's keyword)*
+;; — its parameters, and then a rule's `*`. The index of the token that cannot stand (the number of
+;; tokens when the definition ends too soon), #f when it has the form.
+(define (param-ruleset-refused-at reals)
+  (define n (length reals))
+  (let loop ([k 2])
+    (define kind (and (< k n) (ttype (list-ref reals k))))
+    (cond [(memq kind '(BRACKETED_PARAM PLAIN_PARAM)) (loop (add1 k))]
+          [(memq kind '(LAST_BRACKETED_PARAM LAST_PLAIN_PARAM))
+           (if (and (< (add1 k) n) (eq? (ttype (list-ref reals (add1 k))) 'STAR)) #f (add1 k))]
+          [else k])))
+
 ;; KW_RULESET PARAM_RULESET_REFERENCE param* lastParam  then raw body tokens
 (define (capture-param-ruleset reals)
   (define name (tval (cadr reals)))
@@ -289,6 +304,34 @@
   (define ds (parse-fsh-doc str))
   (if (pair? ds) (car ds) (error 'parse-fsh-entity "no entity in: ~s" str)))
 
+;; The parse alone, for tests/antlr-test.rkt (which holds the tokenizer and the parser to the ones
+;; ANTLR generates from SUSHI's grammar): what they make of a document before anything else looks at
+;; it — no indentation pass, no lint, a parameterized RuleSet's definition left as its tokens.
+(module+ syntax
+  (provide document-syntax (struct-out syntax))
+  ;; A Syntax is (syntax lex-error entities): the offset (from 0) of the first text the tokenizer
+  ;; refuses, #f when it takes the whole text; and an EntitySyntax to each entity chunk of the tokens
+  ;; (of those before that text), in order.
+  ;; An EntitySyntax is (cons (listof Token) Datum | Refused | 'param-ruleset): the chunk's tokens
+  ;; (spaces and comments left out) and what the parser makes of them ('param-ruleset: the definition
+  ;; of a parameterized RuleSet, which has its form and is otherwise kept as its tokens).
+  (struct syntax (lex-error entities) #:transparent)
+  ;; document-syntax : String [#:published-only? Boolean] -> Syntax   with `published-only?`, FSH.g4
+  ;; alone: not the two forms the parser reads beyond it for fsh/lint to report (descent.rkt)
+  (define (document-syntax str #:published-only? [strict? #f])
+    (parameterize ([published-only? strict?]) (document-syntax* str)))
+  (define (document-syntax* str)
+    (define-values (toks problem) (tokenize/partial str))
+    (syntax (and problem (sub1 (error-offset problem)))
+            (for/list ([ch (in-list (chunk-entities toks))] #:when (ormap real-tok? ch))
+              (define reals (filter real-tok? ch))
+              (cons reals (cond [(not (param-ruleset? reals)) (descend-entity reals)]
+                                [(param-ruleset-refused-at reals) => refused]
+                                [else 'param-ruleset])))))
+  ;; error-offset : diagnostic -> Nat   the position (from 1) a tokenizer's diagnostic is at
+  (define (error-offset d)
+    (match (diagnostic-loc d) [(loc _ _ _ position _) position])))
+
 ;; The published grammar's side, for tests/descent-test.rkt (which holds the parser to it): what
 ;; the parser brag builds from grammar.rkt says of the same tokens. The ONLY place grammar.rkt is
 ;; required.
@@ -300,8 +343,8 @@
   (provide brag-refused-at brag-refused-at/each-kind brag-reading brag-entity
            ;; a document read with any reader of an entity in the parser's place
            document-diagnostics)
-  ;; positioned : (listof Token) -> (listof Token)   the tokens with the offsets 1 … n (brag's parser
-  ;; names the token it stops at by its position)
+  ;; positioned : (listof Token) -> (listof brag token)   the tokens as brag's parser takes them, with
+  ;; the offsets 1 … n (it names the token it stops at by its position)
   (define (positioned toks)
     (for/list ([t (in-list toks)] [k (in-naturals 1)]) (at-offset (ttype t) (tval t) k)))
   (define (at-offset type val k) (token type val #:position k #:line 1 #:column k #:span 1))
@@ -324,8 +367,8 @@
     (cond
       [(eq? (ttype (car toks)) 'COMMA) 0]
       [else
-       (define known (for/list ([t (in-list (positioned toks))])
-                       (if (eq? (ttype t) 'COMMA) (at-offset 'KW_ALIAS "," (token-struct-offset t)) t)))
+       (define known (for/list ([t (in-list toks)] [k (in-naturals 1)])
+                       (if (eq? (ttype t) 'COMMA) (at-offset 'KW_ALIAS "," k) (at-offset (ttype t) (tval t) k))))
        (define at (error-at (append known (list (at-offset 'KW_ALIAS "Alias:" (add1 n))))))
        (cond [(<= at n) (sub1 at)]
              [(error-at known) n]

@@ -856,8 +856,8 @@
 (define (unescape-param s) (regexp-replace* #px"\\\\([),\\\\])" s "\\1"))
 ;; instantiate-ruleset : params body-tokens args [#:at loc] -> rules
 ;; a parameterized RuleSet instantiated: {param}->arg substituted in the raw body, the text read as
-;; rules again (lexed; the parse itself is a template the parser remembers by token shape, so the
-;; thousands of inserts of a guide — mCODE: 866 — cost a lexing each).
+;; rules again (by the tokenizer and the parser every FSH text goes through, parser/lexer.rkt and
+;; parser/descent.rkt: the thousands of inserts of a guide — mCODE: 866 — each cost a short text).
 ;; Each rule is located at the INSERT (#:at): its own position is in a text nobody can open, and a
 ;; problem in it (`* insert Req(nmae)`: no element `nmae`) is fixed where the argument is written.
 (define (instantiate-ruleset params body args #:at [at #f])

@@ -12,7 +12,7 @@
 ;;; importer test suite (tests/sushi-importer-test.rkt).
 
 (require racket/match racket/list racket/string racket/contract
-         brag/support
+         "parser/token.rkt"
          (only-in fhir/diagnostic diagnostic diagnostic? loc loc-source attached-loc)
          "parser/ast.rkt")
 
@@ -29,6 +29,8 @@
 
 ;; err : loc string -> diagnostic
 (define (err l msg) (diagnostic 'fsh 'lint 'error msg l))
+;; warn : loc string -> diagnostic
+(define (warn l msg) (diagnostic 'fsh 'lint 'warning msg l))
 
 ;; ---- the document ------------------------------------------------------------------------------
 ;; entity-kind : entity -> string|#f   SUSHI's name for the kind, as its "already exists" messages say it
@@ -71,6 +73,9 @@
   (append (duplicate-metadata toks src)
           (unquoted-target toks src)
           (bare-characteristics toks src)
+          (joined-references toks src)
+          (unreadable-references toks src)
+          (unclosed-strings toks src)
           (operator-spacing e toks src)
           (instance-checks e (or (keyword-loc toks 'KW_USAGE src) l))
           (append* (for/list ([r (in-list (or (entity-rules e) '()))])
@@ -109,6 +114,55 @@
              #:unless (regexp-match? #rx"#" (token-struct-val t)))
     (define word (string-trim (regexp-replace #px"\\s*,\\s*$" (token-struct-val t) "")))
     (err (token-loc t src) (format "A characteristic is a code: write `#~a`" word))))
+
+;; joined-references : tokens source -> (listof diagnostic)   `Reference(A) or Reference(B)` is ONE
+;; token: FSHLexer.g4's REFERENCE (and CODEABLE_REFERENCE, CANONICAL) is a list of SEQUENCEs joined
+;; by `or` between parentheses, a SEQUENCE is any run without white space — a `)` too — and the
+;; lexer takes the longest text that ends in `)`. SUSHI then reads the targets `A)` and
+;; `Reference(B` and reports that nothing defines them; here the mistake is said where it is written.
+(define (joined-references toks src)
+  (for/list ([t (in-list toks)]
+             #:when (memq (token-struct-type t) '(REFERENCE CODEABLE_REFERENCE CANONICAL))
+             #:when (regexp-match? #px"[)]\\s+or\\s" (token-struct-val t)))
+    (define text (token-struct-val t))
+    (define kind (car (regexp-match #px"^[A-Za-z]+" text)))
+    (define targets (regexp-split #px"\\s+or\\s+" (substring text (add1 (caar (regexp-match-positions #rx"[(]" text))) (sub1 (string-length text)))))
+    (err (token-loc t src)
+         (format "`~a` is one ~a to FSH: the list between its first `(` and its last `)`, whose items are ~a. Write the targets of a ~a inside one pair of parentheses, `~a(A or B)`; a rule cannot hold two forms in parentheses joined by `or`"
+                 (one-line text) kind (string-join (map (lambda (x) (format "`~a`" (string-trim x))) targets) ", ") kind kind))))
+;; unreadable-references : tokens source -> (listof diagnostic)   `Reference(…)` whose inside is no
+;; list of names joined by `or` (`Reference()`, `Reference(A B)`, `Reference(A, B)`): FSHLexer.g4
+;; makes no REFERENCE of it; it is one token here, to be said where it is. (A `|` list of targets has
+;; its own message, from the rule.)
+(define (unreadable-references toks src)
+  (for/list ([t (in-list toks)]
+             #:when (memq (token-struct-type t) '(REFERENCE CODEABLE_REFERENCE CANONICAL))
+             #:unless (regexp-match? or-list-pattern (token-struct-val t))
+             #:unless (regexp-match? #px"\\s[|]|[|]\\s" (token-struct-val t)))
+    (define kind (car (regexp-match #px"^[A-Za-z]+" (token-struct-val t))))
+    (err (token-loc t src)
+         (format "`~a` is no ~a: between its parentheses a ~a holds one name, or several joined by `or` (`~a(A or B)`)"
+                 (one-line (token-struct-val t)) kind kind kind))))
+;; FSHLexer.g4's REFERENCE, CODEABLE_REFERENCE and CANONICAL after their word:
+;;   WS* '(' WS* SEQUENCE WS* (WS 'or' WS+ SEQUENCE WS*)* ')'      (WS: space, tab, line break, form feed, no-break space)
+(define or-list-pattern
+  (let ([ws "[ \t\r\n\f\u00A0]"] [item "[^ \t\r\n\f\u00A0]+"])
+    (pregexp (string-append "^[A-Za-z]+" ws "*[(]" ws "*" item ws "*(?:" ws "or" ws "+" item ws "*)*[)]$"))))
+;; unclosed-strings : tokens source -> (listof diagnostic)   a word that begins with `"` is a string
+;; that did not come out as one: it does not end, or it holds a backslash before something other
+;; than n, r, t, u, `"` or `\` (FSHLexer.g4's STRING takes no other). Where a name may stand
+;; (`* x = "a\|b"`) FSH reads such a word as a name, quotes and all.
+(define (unclosed-strings toks src)
+  (for/list ([t (in-list toks)]
+             #:when (eq? (token-struct-type t) 'SEQUENCE)
+             #:when (regexp-match? #rx"^\"" (token-struct-val t)))
+    (define word (token-struct-val t))
+    (err (token-loc t src)
+         (cond [(regexp-match #px"\\\\[^nrtu\"\\\\]" (regexp-replace* #px"\\\\\\\\" word ""))
+                => (lambda (m) (format "`~a` begins a string FSH does not read as one: in a string a backslash stands only before n, r, t, u, a quote or another backslash (here: `~a`; a backslash itself is written `\\\\`)" word (car m)))]
+               [else (format "`~a` begins a string that does not end: a string runs to its closing quote, and holds a quote only as `\\\"`" word)]))))
+;; one-line : string -> string   a token's text on one line
+(define (one-line s) (regexp-replace* #px"\\s+" s " "))
 
 ;; operator-spacing : entity tokens source -> (listof diagnostic)   `=`/`->` need a space on both sides
 ;; (SUSHI's lexer reads `a=b` as one word and its error listener explains the failure this way)
@@ -163,8 +217,21 @@
       [(rule-assign _ (fsh-code c _) _) (list c)]
       [(vs-component _ body) (component-codes body)]
       [_ '()]))
-  (for/list ([c (in-list codes)] #:when (regexp-match? #px"#\"\\s" c))
-    (err l (format "A concept string cannot start with whitespace (~a)" c))))
+  (append*
+   (for/list ([c (in-list codes)])
+     (cond [(regexp-match? #px"#\"\\s" c) (list (err l (format "A concept string cannot start with whitespace (~a)" c)))]
+           ;; FSHLexer.g4's CONCEPT_STRING: words with one white space between them, none at the end
+           ;; (the lexer here reads any text to the closing quote, so that this can be said)
+           ;; (a code with no white space in it is FSHLexer.g4's `#` and a word, whatever the word:
+           ;; `sys#"potatoes`)
+           [(and (regexp-match? white-space c) (not (regexp-match? concept-string-pattern c)))
+            (list (err l (format "A concept string holds words with one space between them and none at its end (~a)" c)))]
+           [else '()]))))
+(define white-space (pregexp "[ \t\r\n\f\u00A0]"))
+;; a code whose part after the `#` is FSHLexer.g4's CONCEPT_STRING
+(define concept-string-pattern
+  (let ([ws "[ \t\r\n\f\u00A0]"] [word "(?:[^ \t\r\n\f\u00A0\\\\\"]|\\\\\"|\\\\\\\\)+"])
+    (pregexp (string-append "#\"" word "(?:" ws word ")*\"$"))))
 ;; component-codes : vs-component body -> (listof string)   the concepts a component lists (not a
 ;; filter's code value)
 (define (component-codes body)
@@ -191,6 +258,13 @@
                           (if (fsh-valueset? e) "ValueSet" "CodeSystem") p)))]
     [(or (rule-add-element p card _ _ short _) (rule-add-cr-element p card _ _ short _))
      (append
+      ;; `* x 0..1 N TU "short"`: FSH.g4 reads the last flag keyword before the short as the type
+      ;; (SUSHI's warning, in its words)
+      (match r
+        [(rule-add-element _ _ _ (? list? types) _ _)
+         (for/list ([t (in-list types)] #:when (member t '("MS" "SU" "TU" "N" "D")))
+           (warn l (format "The targetType '~a' appears to be a flag value rather than a valid target data type." t)))]
+        [_ '()])
       (if (regexp-match? #px"^\\s*\\.\\." card)
           (list (err l (format "The 'min' cardinality attribute in AddElementRule for path '~a' must be specified" p))) '())
       (if (regexp-match? #px"\\.\\.\\s*$" card)

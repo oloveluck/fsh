@@ -21,21 +21,20 @@
 ;;; one token of each kind, up to two tokens long after each entity's keyword and after the `*` of a
 ;;; rule of each kind of entity, and longer over the kinds of token a rule of that entity holds.
 ;;; (How brag's parser is asked where it refuses is checked too: two ways, one answer.)
-;;; One form is read otherwise than brag's parser reads it, on purpose (`as-published`, below): the
-;;; test names it and counts it.
+;;; Two forms are read otherwise than brag's parser reads them, as ANTLR's parser reads FSH.g4
+;;; (`as-published`, below): the test names them and counts them.
 ;;; Last: a program that parses FSH has loaded neither grammar.rkt nor brag's parser.
 
 (require rackunit racket/runtime-path racket/file racket/list racket/string racket/match json
-         (only-in brag/support token token-struct? token-struct-type token-struct-val token-struct-skip?)
+         (only-in "../parser/token.rkt" token-struct token-struct? token-struct-type token-struct-val token-struct-skip?)
          (only-in fhir/diagnostic attached-loc)
          (only-in "../parser/lexer.rkt" tokenize)
          (only-in "../parser/ast.rkt" code-tok entity-rules)
          (only-in "../parser/descent.rkt" descend-entity refused refused? refused-at)
          (only-in "../parser/parse.rkt" parse-fsh-doc/diagnostics)
-         (submod "../parser/parse.rkt" grammar))
+         (submod "../parser/parse.rkt" grammar)
+         "grammar-corpus.rkt")
 
-(define-runtime-path here ".")
-(define-runtime-path vendor "vendor")
 (define-runtime-path grammar-file "../parser/grammar.rkt")
 
 ;; ---- tokens and entities -------------------------------------------------------------------------
@@ -43,10 +42,7 @@
 ;; does not lex)
 (define (reals s)
   (with-handlers ([exn:fail? (lambda (_) #f)])
-    (define next (tokenize (open-input-string s)))
-    (let loop ()
-      (define t (next))
-      (cond [(or (void? t) (eof-object? t)) '()] [(token-struct-skip? t) (loop)] [else (cons t (loop))]))))
+    (filter (lambda (t) (not (token-struct-skip? t))) (tokenize s))))
 (define entity-start-types
   '(KW_ALIAS KW_PROFILE KW_EXTENSION KW_INSTANCE KW_INVARIANT KW_VALUESET KW_CODESYSTEM KW_RULESET KW_MAPPING KW_LOGICAL KW_RESOURCE))
 (define (type-of t) (token-struct-type t))
@@ -99,8 +95,19 @@
              (list 'vsFilterList (list 'vsFilterDefinition (list 'name "and") (list 'vsFilterOperator (? name-text? x)))))
        (list 'vsFilterComponent codes
              (list 'vsComponentFrom from `(vsFromValueset ,vs ,@names "and" (name "system") "and" (name "where") "and" (name ,x))))]
+      ;; the other form (below): a RuleSet's `* insert R(x)`, which brag's parser reads as a
+      ;; codeInsertRule with no code, as the sdRule's insertRule
+      [(list 'ruleSetRule (list 'codeInsertRule (and ref (cons 'paramRuleSetRef _))))
+       (list 'ruleSetRule (list 'sdRule (list 'insertRule ref)))]
       [(? pair?) (map walk d)]
       [_ d])))
+;; The second form where the parser's reading is not brag's. In a RuleSet
+;;     * insert R(x)
+;; is an insertRule with no path (the sdRule's, which the grammar lists first) or a codeInsertRule
+;; with no code. brag's parser answers the codeInsertRule, every time (and the insertRule for
+;; `* insert R`, without parameters). ANTLR's parser, of FSH.g4, answers the insertRule
+;; (tests/antlr-test.rkt), and so does SUSHI: an indented `* insert R(x)` under a concept of a
+;; RuleSet is NOT a rule of that concept there. Until 2026-12-07 the parser followed brag's.
 ;; name-text? : Any -> Boolean   the text of an operator that is a name too (`=` is not)
 (define (name-text? x) (and (string? x) (not (string=? x "="))))
 ;; published : (listof Token) -> Answer   the published grammar's reading of one token list
@@ -184,180 +191,24 @@
   t)
 
 ;; ---- the corpora --------------------------------------------------------------------------------
-(define (fsh-files dir)
-  (sort (for/list ([f (in-directory dir)] #:when (regexp-match? #rx"[.]fsh$" (path->string f))) (path->string f)) string<?))
-(define (blocks file)
-  (map cadr (regexp-match* #px"```fsh\n(.*?)```" (file->string file) #:match-select values)))
-;; left-align : String -> String   as tests/sushi-importer-test.rkt reads SUSHI's indented inputs
-(define (left-align text)
-  (define lines (string-split text "\n" #:trim? #f))
-  (define indents (for/list ([l (in-list lines)] #:unless (string=? (string-trim l) ""))
-                    (string-length (car (regexp-match #px"^[ \t]*" l)))))
-  (define n (if (null? indents) 0 (apply min indents)))
-  (string-join (for/list ([l (in-list lines)]) (if (>= (string-length l) n) (substring l n) (string-trim l))) "\n"))
-
 (test-case "the corpora: every vendored guide, the golden corpus, the importer texts, the guides' blocks"
   (printf "the parser against the published grammar\n")
-  (define igs (for/list ([d (in-list '("ips-2.0.1" "mcode-4.0.0" "genomics-reporting-2.0.0" "plannet-1.2.0" "hrex-1.1.0" "golden"))])
-                (compared d (map file->string (fsh-files (build-path vendor d))))))
+  (define igs (for/list ([g (in-list (guide-texts))]) (compared (car g) (cdr g))))
   ;; every entity of the guides is FSH
   (for ([t (in-list igs)]) (check-equal? (tally-read t) (tally-entities t)))
   (check-true (>= (apply + (map tally-entities igs)) 1380))
-  (define cases (call-with-input-file (build-path vendor "sushi-importer" "cases.json") read-json))
-  (define importer (compared "SUSHI importer texts"
-                             (append* (for/list ([c (in-list cases)]) (let ([s (hash-ref c 'input)]) (list s (left-align s)))))))
+  (define importer (compared "SUSHI importer texts" (importer-texts)))
   (check-true (> (tally-read importer) 600))
   (check-true (< (tally-read importer) (tally-entities importer)) "the importer texts hold errors")
-  (define guides (compared "guide.md and ig-guide.md"
-                           (append (blocks (build-path here 'up "guide.md")) (blocks (build-path here 'up "ig-guide.md")))))
+  (define guides (compared "guide.md and ig-guide.md" (block-texts)))
   (check-equal? (tally-read guides) (tally-entities guides)))
 
-;; ---- every value in every place -----------------------------------------------------------------
-;; The grammar reads some values two ways (a NUMBER is also a name, `true` a bool or a name, a code
-;; also a quantity): each value form, in each rule a value ends, in each entity that has the rule.
-(define value-forms
-  '("\"text\"" "\"\"\"multi\nline\"\"\"" "3" "-1.5" "2020-01-01" "2020-01-01T10:00:00Z" "10:00" "10:00:30.5Z"
-    "Reference(Patient/x)" "Reference(Patient/x) \"display\"" "Canonical(Foo)" "Canonical(Foo|1.0)"
-    "#code" "#code \"Display\"" "$sct#123" "http://loinc.org#1234-5 \"LOINC\"" "#\"quoted code\""
-    "5 'mg'" "'mg'" "'mg' \"milligram\"" "5 'mg' \"milligram\"" "3 #kg" "3 #kg \"kilogram\"" "#kg \"d\""
-    "1 : 2" "1 'mg' : 2 'mg'" "1 : 'mg'" "#a : 3" "'mg' : 3 #kg \"k\"" "1 : 2 : 3"
-    "true" "false" "SomeName" "and" "contains" "MS" "D" "system" "valueset"
-    "" "\"a\" \"b\"" "3 \"x\"" "Reference(x) Reference(y)" "#a #b" "1 'mg' 'g'"))
-(define value-places   ; (entity header, rule text before the value, takes `(exactly)`?)
-  '(("Instance: i\nInstanceOf: Patient" "* active = " #t)
-    ("Invariant: inv-1\nSeverity: #error" "* expression = " #t)
-    ("Profile: P\nParent: Patient" "* active = " #t)
-    ("Profile: P\nParent: Patient" "* ^status = " #f)
-    ("Profile: P\nParent: Patient" "* name ^short = " #f)
-    ("Extension: E" "* value[x] = " #t)
-    ("Logical: L" "* ^abstract = " #f)
-    ("Resource: R" "* x = " #t)
-    ("ValueSet: V" "* ^status = " #f)
-    ("ValueSet: V\nId: v\nTitle: \"V\"" "* ^experimental = " #f)
-    ("ValueSet: V" "* #a ^designation.value = " #f)
-    ("CodeSystem: C" "* ^caseSensitive = " #f)
-    ("CodeSystem: C" "* #a #b ^property[0].valueCode = " #f)
-    ("RuleSet: R" "* x = " #t)
-    ("RuleSet: R" "* ^status = " #f)
-    ("RuleSet: R" "* x ^short = " #f)
-    ("RuleSet: R" "* #c ^display = " #f)))
-
 (test-case "every value form in every place a value stands"
-  (define t
-    (compared "values"
-              (for*/list ([place (in-list value-places)] [v (in-list value-forms)] [exactly (in-list (if (caddr place) '("" " (exactly)") '("")))])
-                (string-append (car place) "\n" (cadr place) v exactly "\n"))))
+  (define t (compared "values" value-texts))
   (check-true (> (tally-read t) 800) "most are values"))
 
-;; ---- generated entities -------------------------------------------------------------------------
-;; gen-entity : PRNG -> String   an entity grown from the grammar's productions — every kind of
-;; entity, metadata and rule, keywords as names and paths, indented rules — and sometimes a rule its
-;; entity does not allow
-(define (gen-entity r)
-  (define (pick . xs) (list-ref xs (random (length xs) r)))
-  (define (maybe p s) (if (< (random r) p) s ""))
-  (define (some n f) (for/list ([k (add1 (random n r))]) (f)))
-  (define keywords '("and" "or" "from" "contains" "named" "only" "obeys" "true" "false" "include" "exclude"
-                     "codes" "where" "valueset" "system" "contentReference" "MS" "SU" "TU" "N" "D"))
-  (define (kw) (list-ref keywords (random (length keywords) r)))
-  (define (name) (if (zero? (random 6 r)) (kw) (pick "Name" "my-thing" "$alias" "3" "2020-01-01" "10:00" "Patient")))
-  (define (path) (if (zero? (random 6 r)) (kw) (pick "name" "value[x]" "extension[foo].valueString" "component[0].code" "identifier[+].system" ".")))
-  (define (value) (list-ref value-forms (random (- (length value-forms) 6) r)))
-  (define (card) (pick "0..1" "1..*" "..3" "1.." "0..0"))
-  (define (flags) (string-join (for/list ([k (random 3 r)]) (pick "MS" "SU" "?!" "TU" "N" "D")) " "))
-  (define (code) (pick "#a" "$sct#123" "#\"quoted code\"" "http://x.org#b"))
-  (define (codes n) (string-join (for/list ([k n]) (code)) " "))
-  (define (str) (pick "\"short\"" "\"a \\\"quoted\\\" word\"" "\"\"\"multi\nline\"\"\""))
-  (define (caret) (pick "^short" "^extension[FMM].valueInteger" "^binding.description"))
-  (define (ref) (pick "RS" "P(a, b)" "P([[x, y]])" "P(a)" "Q(\\) escaped, b)"))
-  (define (target-type) (pick "Patient" "Reference(Patient or Group)" "Canonical(X)" "CodeableReference(Y)" (name)))
-  (define (element-type) (pick "string" "Reference(Patient)" "Canonical(X)" "CodeableReference(Y)" "3" "boolean"))
-  (define (joined sep f) (string-join (some 3 f) sep))
-  (define (item) (string-append (name) (maybe 0.4 (string-append " named " (name))) " " (card) " " (flags)))
-  (define (from)
-    (pick (string-append "from system " (name) (maybe 0.4 (string-append " and valueset " (joined " and " name))))
-          (string-append "from valueset " (joined " and " name) (maybe 0.3 (string-append " and system " (name))))))
-  (define (filter-def)
-    (string-append (name) " " (pick "=" "is-a" "descendent-of" "regex" "exists") " "
-                   (pick (code) "true" "false" "/a.*b/" "\"str\"" (string-append (code) " \"disp\"") "")))
-  (define rule-kinds
-    (hash 'card (lambda () (string-append (path) " " (card) " " (flags)))
-          'flag (lambda () (string-append (joined " and " path) " " (pick "MS" "SU" "?!") " " (flags)))
-          'valueSet (lambda () (string-append (path) " from " (name) (maybe 0.6 (pick " (required)" " (extensible)" " (preferred)" " (example)"))))
-          'fixedValue (lambda () (string-append (path) " = " (value) (maybe 0.2 " (exactly)")))
-          'contains (lambda () (string-append (path) " contains " (joined " and " item)))
-          'only (lambda () (string-append (path) " only " (joined " or " target-type)))
-          'obeys (lambda () (string-append (maybe 0.6 (string-append (path) " ")) "obeys " (joined " and " name)))
-          'caretValue (lambda () (string-append (maybe 0.5 (string-append (path) " ")) (caret) " = " (value)))
-          'insert (lambda () (string-append (maybe 0.4 (string-append (path) " ")) "insert " (ref)))
-          'path (lambda () (path))
-          'addElement (lambda () (string-append (path) " " (card) " " (flags) " " (joined " or " element-type)
-                                                (maybe 0.7 (string-append " " (str) (maybe 0.5 (string-append " " (str)))))))
-          'addCRElement (lambda () (string-append (path) " " (card) " " (flags) " contentReference " (pick "http://x.org/SD#A.b" "#A.b")
-                                                  (maybe 0.5 (string-append " \"short\"" (maybe 0.5 " \"def\"")))))
-          'concept (lambda () (string-append (codes (add1 (random 2 r))) (maybe 0.6 (string-append " " (str) (maybe 0.5 (string-append " " (str)))))))
-          'codeCaretValue (lambda () (string-append (codes (random 3 r)) " " (caret) " = " (value)))
-          'codeInsert (lambda () (string-append (codes (random 3 r)) " insert " (ref)))
-          'vsComponent (lambda () (string-append (pick "" "include " "exclude ")
-                                                 (pick (string-append (code) (maybe 0.3 " \"disp\"") (maybe 0.5 (string-append " " (from))))
-                                                       (string-append "codes " (from) (maybe 0.5 (string-append " where " (joined " and " filter-def)))))))
-          'mapping (lambda () (string-append (maybe 0.6 (string-append (path) " ")) "-> \"target\"" (maybe 0.5 " \"comment\"") (maybe 0.4 " #code")))))
-  (define sd '(card flag valueSet fixedValue contains only obeys caretValue insert path))
-  (define-values (header allowed)
-    (case (random 11 r)
-      [(0) (values (string-append "Alias: " (pick "$a" "LNC") " = " (pick "http://loinc.org" "#c")) '())]
-      [(1) (values (string-append "Profile: " (name) "\nParent: " (name) (maybe 0.5 (string-append "\nId: " (name))) (maybe 0.4 "\nTitle: \"T\"")
-                                  (maybe 0.4 (string-append "\nDescription: " (str))))
-                   sd)]
-      [(2) (values (string-append "Extension: " (name) (maybe 0.5 "\nContext: Observation, \"Patient.name\"") (maybe 0.3 "\nId: e"))
-                   sd)]
-      [(3) (values (string-append "Logical: " (name) (maybe 0.5 "\nCharacteristics: #can-bind, #has-range") (maybe 0.3 "\nParent: Base"))
-                   (append sd '(addElement addCRElement)))]
-      [(4) (values (string-append "Resource: " (name) (maybe 0.5 "\nParent: DomainResource")) (append sd '(addElement addCRElement)))]
-      [(5) (values (string-append "Instance: " (name) (maybe 0.8 (string-append "\nInstanceOf: " (name))) (maybe 0.3 "\nUsage: #example")
-                                  (maybe 0.3 "\nTitle: \"T\""))
-                   '(fixedValue insert path))]
-      [(6) (values (string-append "Invariant: inv-1" (maybe 0.6 "\nDescription: \"d\"") (maybe 0.6 "\nExpression: \"a.exists()\"")
-                                  (maybe 0.3 "\nXPath: \"f:x\"") (maybe 0.6 "\nSeverity: #error"))
-                   '(fixedValue insert path))]
-      [(7) (values (string-append "ValueSet: " (name) (maybe 0.4 "\nId: v") (maybe 0.4 "\nTitle: \"T\""))
-                   '(vsComponent caretValue codeCaretValue insert codeInsert))]
-      [(8) (values (string-append "CodeSystem: " (name) (maybe 0.4 "\nId: c")) '(concept codeCaretValue codeInsert))]
-      [(9) (values (string-append "RuleSet: " (pick "RS" "Common")) (append sd '(addElement addCRElement concept codeCaretValue codeInsert vsComponent mapping)))]
-      [else (values (string-append "Mapping: " (name) (maybe 0.5 "\nSource: P") (maybe 0.5 "\nTarget: \"http://x\"") (maybe 0.3 "\nId: m"))
-                    '(mapping insert path))]))
-  (define all-kinds (hash-keys rule-kinds))
-  (define rules
-    (for/list ([k (random (if (null? allowed) 2 6) r)])
-      (define kind (if (or (null? allowed) (zero? (random 10 r))) (list-ref (sort all-kinds symbol<?) (random (length all-kinds) r))
-                       (list-ref allowed (random (length allowed) r))))
-      (string-append (if (zero? (random 8 r)) "  * " "* ") ((hash-ref rule-kinds kind)))))
-  (string-append header "\n" (string-join rules "\n") "\n"))
-
-;; broken : PRNG String -> String   one word dropped, doubled, or replaced by another kind of token
-(define (broken r s)
-  (define words (string-split s " "))
-  (define k (random (length words) r))
-  (define (pick . xs) (list-ref xs (random (length xs) r)))
-  (string-join (append (take words k)
-                       (case (random 3 r)
-                         [(0) '()]
-                         [(1) (list (list-ref words k) (list-ref words k))]
-                         [else (list (pick "=" "from" "*" "->" "(required)" "#x" "^short" "and" "1..1" "\"s\"" ":"))])
-                       (drop words (add1 k)))
-               " "))
-;; seeded : Nat -> PRNG
-(define (seeded seed)
-  (define r (make-pseudo-random-generator))
-  (parameterize ([current-pseudo-random-generator r]) (random-seed seed))
-  r)
-
 (test-case "generated entities, one in four broken"
-  (define r (seeded 20261114))
-  (define t (compared "generated"
-                      (for/list ([k 2000])
-                        (define e (gen-entity r))
-                        (if (zero? (random 4 r)) (broken r e) e))))
+  (define t (compared "generated" (generated-texts)))
   ;; both kinds were met, in numbers: FSH, and text that is not
   (check-true (> (tally-read t) 1000) "the generator writes mostly FSH")
   (check-true (> (- (tally-entities t) (tally-read t)) 300) "the generator writes errors too"))
@@ -377,13 +228,6 @@
            (if (memq (car d) '(sdRule lrRule vsRule csRule ruleSetRule instanceRule invariantRule mappingEntityRule))
                (cons (car d) (loop (cadr d)))
                (list (car d)))))))
-;; words : (listof String) Nat -> (listof String)   every sequence of up to n of the words, spaced
-(define (words alphabet n)
-  (let loop ([n n])
-    (if (zero? n) '("")
-        (cons "" (for*/list ([w (in-list alphabet)] [rest (in-list (loop (sub1 n)))]) (string-append " " w rest))))))
-(define value-set-headers '("ValueSet: V" "ValueSet: V\nId: v" "ValueSet: V\nTitle: \"T\"\nId: v\nDescription: \"d\"" "ValueSet: 3\nDescription: \"\"\"d\"\"\""))
-(define parameters '("(a)" "(a, b)" "([[a]])" "([[a, b]], c)" "(a, [[b]], c, d)" "(\\), x)" "(a, b, c, d, e, f)" "( a , b )"))
 ;; reads : String (listof String) (listof Symbol) -> Tally   the texts compared; every one of them
 ;; that is FSH is one rule of this kind (the rule names from the outermost)
 (define (reads label texts kind)
@@ -393,84 +237,57 @@
     (when kinds (check-equal? kinds (list kind) s)))
   t)
 
-(test-case "a rule two kinds read: the kind the grammar lists first, but a RuleSet's `* insert R(x)`"
+(test-case "a rule two kinds read: the kind the grammar lists first"
   ;; * ^caret = value   in a ValueSet: a caretValueRule (or a codeCaretValueRule with no code)
   (define vs-caret
-    (reads "ValueSet `* ^x = v`"
-           (for*/list ([h (in-list value-set-headers)] [c (in-list '("^status" "^extension[0].url"))] [v (in-list value-forms)])
-             (string-append h "\n* " c " = " v "\n"))
-           '(vsRule caretValueRule)))
+    (reads "ValueSet `* ^x = v`" vs-caret-texts '(vsRule caretValueRule)))
   (check-true (> (tally-read vs-caret) 200))
   ;; * insert R   in a ValueSet: an insertRule (or a codeInsertRule with no code), with parameters too
   (define vs-insert
-    (reads "ValueSet `* insert R`"
-           (for*/list ([h (in-list value-set-headers)] [ref (in-list (append '("" "R" "R S") (map (lambda (p) (string-append "R" p)) parameters)))])
-             (string-append h "\n* insert " ref "\n"))
-           '(vsRule insertRule)))
+    (reads "ValueSet `* insert R`" vs-insert-texts '(vsRule insertRule)))
   (check-true (>= (tally-read vs-insert) 36))
   ;; in a RuleSet: the caret rule and the plain insert are the sdRule's …
   (define rs-caret
-    (reads "RuleSet `* ^x = v`"
-           (for*/list ([c (in-list '("^status" "^extension[0].url"))] [v (in-list value-forms)]) (string-append "RuleSet: R\n* " c " = " v "\n"))
-           '(ruleSetRule sdRule caretValueRule)))
+    (reads "RuleSet `* ^x = v`" rs-caret-texts '(ruleSetRule sdRule caretValueRule)))
   (check-true (> (tally-read rs-caret) 60))
-  (reads "RuleSet `* insert R`" '("RuleSet: R\n* insert S\n" "RuleSet: Other\n* insert R\n") '(ruleSetRule sdRule insertRule))
-  ;; … and the insert of a parameterized RuleSet, with no path, is a codeInsertRule: the one rule
-  ;; that is not the kind the grammar lists first
+  (reads "RuleSet `* insert R`" rs-insert-texts '(ruleSetRule sdRule insertRule))
+  ;; … and so is the insert of a parameterized RuleSet with no path — where brag's parser answers a
+  ;; codeInsertRule (`as-published`): every one of these texts is of that form
+  (define before (hash-count brag-otherwise))
   (define rs-param-insert
-    (reads "RuleSet `* insert R(x)`"
-           (for/list ([p (in-list parameters)]) (string-append "RuleSet: R\n* insert S" p "\n"))
-           '(ruleSetRule codeInsertRule)))
+    (reads "RuleSet `* insert R(x)`" rs-param-insert-texts '(ruleSetRule sdRule insertRule)))
   (check-equal? (tally-read rs-param-insert) (length parameters))
-  (reads "RuleSet `* path insert R(x)`"
-         (for/list ([p (in-list parameters)]) (string-append "RuleSet: R\n* name insert S" p "\n"))
-         '(ruleSetRule sdRule insertRule))
+  (for ([s (in-list rs-param-insert-texts)])
+    (check-not-equal? (brag-reading (reals s)) (hand (reals s)) s))
+  (printf "    of those ~a texts brag's parser reads ~a token lists as a codeInsertRule with no code\n"
+          (length rs-param-insert-texts) (- (hash-count brag-otherwise) before))
+  (reads "RuleSet `* path insert R(x)`" rs-path-param-insert-texts '(ruleSetRule sdRule insertRule))
   ;; * #code "display"   in a RuleSet: a concept (or a vsComponent)
   (define rs-concept
-    (reads "RuleSet `* #a \"d\"`"
-           (for*/list ([c (in-list '("#a" "$sct#123" "#\"a b\""))] [d (in-list '("" " \"d\""))]) (string-append "RuleSet: R\n* " c d "\n"))
-           '(ruleSetRule concept)))
+    (reads "RuleSet `* #a \"d\"`" rs-concept-texts '(ruleSetRule concept)))
   (check-equal? (tally-read rs-concept) 6)
   ;; and the rules beside them, which one kind reads
-  (compared "RuleSet codes" #:remember? #f
-            (for*/list ([c (in-list '("#a" "#a #b" "include #a" "#a \"d\" \"e\"" "#a \"\"\"m\"\"\"" "#a from system S" "#a \"d\" from valueset V"
-                                      "#a ^x = 1" "#a insert S" "#a insert S(x)" "#a #b insert S(x, y)" "-> \"t\"" "x -> \"t\" \"c\" #d"))])
-              (string-append "RuleSet: R\n* " c "\n")))
+  (compared "RuleSet codes" #:remember? #f rs-codes-texts)
   ;; several of them in one entity, read by brag's parser in one parse as well: the same rules
   (void
-   (compared "two-way rules together" #:remember? #f
-             (for*/list ([h (in-list '("RuleSet: R" "ValueSet: V"))]
-                         [a (in-list '("^x = 1" "insert S" "insert S(a)" "#a \"d\""))]
-                         [b (in-list '("^y = #c" "insert T" "insert T(a, b)" "#b" "x insert S(a)" "include codes from system S"))])
-               (string-append h "\n* " a "\n* " b "\n* " a "\n")))))
+   (compared "two-way rules together" #:remember? #f together-texts)))
 
 (test-case "`obeys` as a path, `and system` as a name: each reading tried"
   (define before (hash-count brag-otherwise))
   ;; * obeys …   every sequence of up to five of these words after it, where a rule may obey
   (define obeys
-    (compared "`* obeys …`" #:remember? #f
-              (for*/list ([h (in-list '("Profile: P\nParent: Q" "Extension: E" "Logical: L" "Resource: R" "RuleSet: R"))]
-                          [w (in-list (words '("obeys" "and" "a") 5))])
-                (string-append h "\n* obeys" w "\n"))))
+    (compared "`* obeys …`" #:remember? #f obeys-texts))
   (check-true (> (tally-lists-read obeys) 100))
   (check-true (> (- (tally-lists obeys) (tally-lists-read obeys)) 1000))
   (check-equal? (rule-kinds-of "Profile: P\nParent: Q\n* obeys obeys and and and\n") '((sdRule obeysRule)))
   ;; … from valueset A …   every sequence of up to six of these words after it
   (define and-system
-    (compared "`from valueset A …`" #:remember? #f
-              (append
-               (for/list ([w (in-list (words '("and" "system" "where" "B") 6))]) (string-append "ValueSet: V\n* codes from valueset A" w "\n"))
-               (for/list ([w (in-list (words '("and" "system" "B") 5))]) (string-append "RuleSet: R\n* #a from valueset A" w "\n"))
-               (for/list ([w (in-list (words '("and" "system" "where" "=" "#c") 4))]) (string-append "ValueSet: V\n* include codes from valueset A and system" w "\n")))))
+    (compared "`from valueset A …`" #:remember? #f and-system-texts))
   (check-true (> (tally-lists-read and-system) 100))
   (check-true (> (- (tally-lists and-system) (tally-lists-read and-system)) 4000))
   ;; the form the grammar reads two ways and brag's parser by the number of names: one to ten names
   ;; before `and system and where and x`, in each kind of entity that holds it — the parser reads the
   ;; names every time, brag's parser the system when the names are odd in number
-  (define names '("A" "system" "and" "where" "B" "3" "MS" "x" "y" "z"))
-  (define two-way
-    (for*/list ([h (in-list (append value-set-headers '("RuleSet: R")))] [ie (in-list '("" "include " "exclude "))] [n (in-range 1 11)])
-      (list n (string-append h "\n* " ie "codes from valueset " (string-join (take names n) " and ") " and system and where and x\n"))))
   (compared "`… and system and where and x`" (map cadr two-way) #:remember? #f)
   (for ([text (in-list two-way)])
     (match-define (list n s) text)
@@ -505,7 +322,7 @@
     (CODE_ITEM "#a,") (LAST_CODE_ITEM "#b")))
 (define all-kinds (map car kinds))
 ;; a-token : Symbol -> Token   one token of the kind
-(define (a-token type) (token type (cadr (assq type kinds))))
+(define (a-token type) (token-struct type (cadr (assq type kinds)) #f #f #f #f #f))
 
 (test-case "the lexer makes no kind of token the test does not know"
   (define made (for*/fold ([types '()]) ([ch (in-hash-values met-entities)] [t (in-list ch)])
@@ -672,8 +489,19 @@
 
 ;; ---- the one form, counted --------------------------------------------------------------------------
 (test-case "brag's parser read nothing else the other way"
-  (printf "  token lists brag's parser read otherwise than the parser, all of the one form: ~a\n" (hash-count brag-otherwise))
-  (for ([shape (in-hash-keys brag-otherwise)])
+  ;; insert-form? : (listof Symbol) -> Boolean   a RuleSet with a rule `* insert R(…)`
+  (define (insert-form? shape)
+    (and (eq? (car shape) 'KW_RULESET)
+         (let loop ([s shape])
+           (match s
+             [(list* 'STAR 'KW_INSERT 'PARAM_RULESET_REFERENCE _) #t]
+             [(cons _ rest) (loop rest)]
+             [_ #f]))))
+  (define-values (inserts systems) (partition insert-form? (hash-keys brag-otherwise)))
+  (printf "  token lists brag's parser read otherwise than the parser, all of the two forms: ~a (a RuleSet's `* insert R(x)`: ~a; `… and system and where and x`: ~a)\n"
+          (hash-count brag-otherwise) (length inserts) (length systems))
+  (check-true (> (length inserts) 20))
+  (for ([shape (in-list systems)])
     (check-equal? (take-right shape 6) '(KW_AND KW_SYSTEM KW_AND KW_WHERE KW_AND SEQUENCE) (format "~s" shape))
     (check-not-false (memq 'KW_VSREFERENCE shape))))
 
@@ -685,10 +513,10 @@
       (define-values (es ds)
         (parse "Profile: P\nParent: Patient\n* name 1..1 MS\n\nValueSet: V\n* ^status = #draft\n* insert R(a)\n\nProfile: Q\nParent: Patient\n* name ^short =\n"))
       (values (module-declared? grammar-file #f)
-              (module-declared? 'br-parser-tools/cfg-parser #f)
+              (or (module-declared? 'br-parser-tools/cfg-parser #f) (module-declared? 'brag/support #f))
               (length es) (length ds))))
   (check-equal? (list entities problems) '(2 1) "a good and a bad entity were parsed")
   (check-false grammar-loaded? "parser/grammar.rkt")
-  (check-false engine-loaded? "br-parser-tools/cfg-parser")
+  (check-false engine-loaded? "br-parser-tools/cfg-parser, brag/support")
   ;; (in this test's own namespace both are: the published grammar is what it compares with)
   (check-true (module-declared? grammar-file #f)))

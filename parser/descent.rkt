@@ -23,30 +23,31 @@
 ;;; places where the grammar needs more (`obeys-rule/no-path` and `obeys-rule/path`,
 ;;; `vs-component-rule`), which try each reading.
 ;;;
-;;; Where the grammar reads a text two ways, the reading follows a stated rule (the test holds
-;;; each over generated instances):
+;;; Where the grammar reads a text two ways, the reading is the one ANTLR's parser gives for
+;;; FSH.g4 — the first alternative that reads the text, a loop that goes on while it can — and
+;;; tests/antlr-test.rkt holds each to ANTLR itself:
 ;;;   - a value: the earlier alternative of `value` — a NUMBER, DATETIME or TIME is itself and not
 ;;;     a name, `true` a bool, a CODE (with its display) a code and not a quantity (`value!`);
 ;;;   - a rule two kinds read: the kind the grammar lists first — in a ValueSet `* ^x = v` is a
-;;;     caretValueRule and `* insert R` an insertRule (not the code forms with no code), in a
-;;;     RuleSet they are the sdRule's, and `* #a "d"` a concept (not a vsComponent) — with ONE
-;;;     exception: in a RuleSet, `* insert R(x)` (a parameterized reference, no path) is a
-;;;     codeInsertRule (`param-insert?`). brag's parser tries the kinds side by side and that one
-;;;     finishes first there; it is what such a rule has always been read as here (an indented one
-;;;     takes the codes of the concept above it), so it stays;
+;;;     caretValueRule and `* insert R` an insertRule (not the code forms with no code); in a
+;;;     RuleSet they are the sdRule's, `* insert R(x)` too (until 2026-12-07 that one was read as
+;;;     a codeInsertRule, as brag's parser answers: the test names the form and counts it), and
+;;;     `* #a "d"` a concept (not a vsComponent);
 ;;;   - `from valueset A and system and where and x`: the names `system`, `where` and x, as the
-;;;     official grammar's `(KW_AND name)*` takes them (ANTLR goes on with a loop while it can).
-;;;     Read the other way it is the system `and`, filtered `where and x`. brag's parser answers
-;;;     one or the other by whether the names before `and system` are odd or even in number, which
-;;;     is no rule of the language: this is the one form where the published grammar's parser is
-;;;     NOT followed, and the test counts the texts on which it answers otherwise.
+;;;     official grammar's `(KW_AND name)*` takes them. Read the other way it is the system `and`,
+;;;     filtered `where and x`. brag's parser answers one or the other by whether the names before
+;;;     `and system` are odd or even in number, which is no rule of the language: the test counts
+;;;     the texts on which it answers otherwise.
+;;;
+;;; Two things are read that FSH.g4 does not have (`published-only?` below): an added element
+;;; without its short and a Mapping's Target without its quotes, for fsh/lint to report.
 ;;;
 ;;; What is not FSH is refused at a token: the first that no FSH text could hold where it stands,
 ;;; the end of the tokens counted as one. A reading that stops refuses the token it stops at; the
 ;;; kinds of a rule are tried in turn, and the token refused is the farthest any of them reached.
 ;;;
-;;; A Token is a brag token-struct: a symbol type (KW_PROFILE, SEQUENCE, STAR, …) and a value (a
-;;; string, a number for NUMBER, a code-tok for CODE).
+;;; A Token is a token-struct (token.rkt): a symbol type (KW_PROFILE, SEQUENCE, STAR, …) and a value
+;;; (a string, a number for NUMBER, a code-tok for CODE).
 ;;; A Datum is brag's `parse-to-datum` for the grammar's start rule `entity`: rule names as heads,
 ;;; a token kept by the grammar as its value, a token cut with `/` (KW_PROFILE, STAR, EQUAL, ARROW,
 ;;; COLON, KW_INSERT …) left out, `@mostAlphaKeywords` spliced into `name` and `path`:
@@ -61,14 +62,21 @@
 ;;; that takes the index refused.
 
 (require racket/contract
-         (only-in brag/support token-struct? token-struct-type token-struct-val))
+         (only-in "token.rkt" token-struct? token-struct-type token-struct-val))
 
 (provide (struct-out refused)
+         published-only?
          (contract-out
           ;; descend-entity : (listof Token) -> Datum | Refused
           [descend-entity (-> (listof token-struct?) (or/c pair? refused?))]))
 
 (struct refused (at) #:transparent)
+
+;; Two things are read that FSH.g4 does not have, because SUSHI's parser recovers from them and its
+;; importer then says what is missing, as fsh/lint does here: an added element without its short
+;; (`* x 0..1 string`) and a Mapping's `Target:` without its quotes. `published-only?` reads FSH.g4
+;; alone: tests/antlr-test.rkt sets it to hold this parser to the one ANTLR generates from that file.
+(define published-only? (make-parameter #f))
 
 ;; ---- the tokens ---------------------------------------------------------------------------------
 ;; the keywords that are also names and paths (grammar.rkt's @mostAlphaKeywords)
@@ -325,16 +333,39 @@
   (define fs (flags! c))
   (define kw (take! c '(KW_CONTENTREFERENCE)))
   (define ref (take! c '(SEQUENCE CODE)))
-  (finish! c (append (list 'addCRElementRule p card) fs (list kw ref) (short-and-definition! c))))
-;; addElementRule : STAR path CARD flag* elementType (/KW_OR elementType)*
-;;                  (STRING (STRING | MULTILINE_STRING)?)?
+  (define short (short-and-definition! c))
+  (when (and (null? short) (published-only?)) (refuse! c))
+  (finish! c (append (list 'addCRElementRule p card) fs (list kw ref) short)))
+;; addElementRule : STAR path CARD flag* targetType (/KW_OR targetType)* STRING (STRING | MULTILINE_STRING)?
+;;                | STAR path CARD flag* elementType (/KW_OR elementType)*
 ;; (the `or` is cut: kept, it was the first string of the datum and was read as the short)
-(define (add-element-rule c)
+;; With its short the rule is FSH.g4's: a type may be a keyword, and a flag keyword before the
+;; types may be the first type (`* x 0..1 N TU "s"`: the flag N, the type TU; `* x 0..1 MS or TU
+;; "s"`: no flag, the types MS and TU). `(add-element-rule/short k)` reads k flags and then the
+;; types; the rule's reader tries every k the tokens allow, the most flags first (no rule is read
+;; two ways: the types end at the short and alternate with `or`).
+(define ((add-element-rule/short k) c)
+  (define p (path! c))
+  (define card (take! c '(CARD)))
+  (define fs (for/list ([_ (in-range k)]) (list 'flag (take! c flag-types))))
+  (define types (separated! c 'KW_OR target-type! #f))
+  (define short (take! c '(STRING)))
+  (define definition (if (memq (peek c) '(STRING MULTILINE_STRING)) (list (next! c)) '()))
+  (finish! c (append (list 'addElementRule p card) fs types (list short) definition)))
+;; without its short (not FSH.g4's rule: fsh/lint reports the short missing): types that are no keyword
+(define (add-element-rule/no-short c)
+  (when (published-only?) (refuse! c))
   (define p (path! c))
   (define card (take! c '(CARD)))
   (define fs (flags! c))
-  (define types (separated! c 'KW_OR element-type! #f))
-  (finish! c (append (list 'addElementRule p card) fs types (short-and-definition! c))))
+  (finish! c (append (list 'addElementRule p card) fs (separated! c 'KW_OR element-type! #f))))
+;; add-element-rule : RuleReader   the rule with its short, for each number of flags; then without
+(define (add-element-rule tokens star end)
+  (define flags (let loop ([k (+ star 3)] [n 0])
+                  (if (and (< k end) (memq (token-struct-type (vector-ref tokens k)) flag-types)) (loop (add1 k) (add1 n)) n)))
+  (first-reading tokens (add1 star) end
+                 (append (for/list ([k (in-range flags -1 -1)]) (add-element-rule/short k))
+                         (list add-element-rule/no-short))))
 ;; pathRule : STAR path
 (define (path-rule c) (finish! c (list 'pathRule (path! c))))
 ;; concept : STAR CODE+ STRING? (STRING | MULTILINE_STRING)?
@@ -431,7 +462,7 @@
           'fixedValueRule (reading fixed-value-rule) 'containsRule (reading contains-rule)
           'onlyRule (reading only-rule) 'obeysRule (reading obeys-rule/no-path obeys-rule/path)
           'caretValueRule (reading caret-value-rule) 'insertRule (reading insert-rule)
-          'pathRule (reading path-rule) 'addElementRule (reading add-element-rule)
+          'pathRule (reading path-rule) 'addElementRule add-element-rule
           'addCRElementRule (reading add-cr-element-rule) 'concept (reading concept)
           'codeCaretValueRule (reading code-caret-value-rule) 'codeInsertRule (reading code-insert-rule)
           'vsComponent vs-component-rule 'mappingRule (reading mapping-rule)))
@@ -461,25 +492,12 @@
           'ruleSetRule rule-set-context
           'mappingEntityRule (under 'mappingEntityRule '(mappingRule insertRule pathRule))
           'none '()))
-;; the one rule not read as the kind the grammar lists first: in a RuleSet, an insert of a
-;; parameterized RuleSet with no path before it is a codeInsertRule (the file's header says why)
-(define rule-set-context/param-insert
-  (append (under 'ruleSetRule '(codeInsertRule)) rule-set-context))
-;; param-insert? : (vectorof Token) Nat Nat -> Boolean   STAR KW_INSERT PARAM_RULESET_REFERENCE …
-(define (param-insert? tokens star end)
-  (and (< (+ star 2) end)
-       (eq? (token-struct-type (vector-ref tokens (+ star 1))) 'KW_INSERT)
-       (eq? (token-struct-type (vector-ref tokens (+ star 2))) 'PARAM_RULESET_REFERENCE)))
-
 ;; rule : (vectorof Token) Nat Nat RuleContext -> Reading   the rule from its STAR to before `end`:
 ;; the datum of the first alternative of the context that reads all its tokens, in its wrappers;
 ;; when none does, the farthest token one of them refused (the STAR itself in an entity that has
 ;; no rules)
 (define (rule tokens star end context)
-  (let loop ([alternatives (if (and (eq? context rule-set-context) (param-insert? tokens star end))
-                               rule-set-context/param-insert
-                               context)]
-             [far star])
+  (let loop ([alternatives context] [far star])
     (cond [(null? alternatives) far]
           [else
            (define r ((alternative-reader (car alternatives)) tokens star end))
@@ -525,7 +543,7 @@
     [(KW_INSTANCEOF) (list 'instanceOf (name! c))]
     [(KW_USAGE) (list 'usage (take! c '(CODE)))]
     [(KW_SOURCE) (list 'source (name! c))]
-    [(KW_TARGET) (list 'target (take! c '(STRING SEQUENCE)))]
+    [(KW_TARGET) (list 'target (take! c (if (published-only?) '(STRING) '(STRING SEQUENCE))))]
     [(KW_CONTEXT)
      (define items (many! c '(QUOTED_CONTEXT UNQUOTED_CONTEXT) (lambda (v) (list 'contextItem v))))
      (append (list 'context) items (list (list 'lastContextItem (take! c '(LAST_QUOTED_CONTEXT LAST_UNQUOTED_CONTEXT)))))]
@@ -587,13 +605,10 @@
          (refused 0))]))   ; no entity begins with this token (a rule's STAR, when there is no header)
 
 (module+ test
-  (require rackunit brag/support (only-in "lexer.rkt" tokenize) (only-in "ast.rkt" code-tok))
+  (require rackunit (only-in "token.rkt" token-struct-skip?) (only-in "lexer.rkt" tokenize) (only-in "ast.rkt" code-tok))
   (define (code-tok* s) (code-tok s))
   ;; tokens : String -> (listof Token)   the text's tokens, spaces and comments left out
-  (define (tokens s)
-    (define next (tokenize (open-input-string s)))
-    (let loop () (define t (next))
-      (cond [(or (void? t) (eof-object? t)) '()] [(token-struct-skip? t) (loop)] [else (cons t (loop))])))
+  (define (tokens s) (filter (lambda (t) (not (token-struct-skip? t))) (tokenize s)))
   (define (tree s) (descend-entity (tokens s)))
   (check-equal? (tree "Profile: P\nParent: Patient\nId: p\n* name 1..1 MS\n* gender from VS (required)")
                 '(entity (profile (name "P") (sdMetadata (parent (name "Patient"))) (sdMetadata (id (name "p")))
@@ -621,10 +636,23 @@
                 `(entity (ruleSet "R" (ruleSetRule (concept ,(code-tok* "#a") "d"))
                                   (ruleSetRule (sdRule (caretValueRule (caretPath "^short") (value "s"))))
                                   (ruleSetRule (sdRule (insertRule "Q"))))))
-  ;; … but for a RuleSet's insert of a parameterized RuleSet with no path, a codeInsertRule
-  (check-equal? (tree "RuleSet: R\n* insert Q(a, b)\n* x insert Q(a)")
-                '(entity (ruleSet "R" (ruleSetRule (codeInsertRule (paramRuleSetRef "Q" (parameter "a,") (lastParameter " b)"))))
-                                  (ruleSetRule (sdRule (insertRule (path "x") (paramRuleSetRef "Q" (lastParameter "a)"))))))))
+  ;; … a RuleSet's insert of a parameterized RuleSet too, with a path or without
+  (check-equal? (tree "RuleSet: R\n* insert Q(a, b)\n* x insert Q(a)\n* #c insert Q(a)")
+                `(entity (ruleSet "R" (ruleSetRule (sdRule (insertRule (paramRuleSetRef "Q" (parameter "a,") (lastParameter " b)")))))
+                                  (ruleSetRule (sdRule (insertRule (path "x") (paramRuleSetRef "Q" (lastParameter "a)")))))
+                                  (ruleSetRule (codeInsertRule ,(code-tok* "#c") (paramRuleSetRef "Q" (lastParameter "a)")))))))
+  ;; an added element with its short takes any type, a keyword too; without, no keyword (and with
+  ;; FSH.g4 alone the short is needed, and a Target its quotes)
+  (check-equal? (tree "Logical: L\n* a 0..1 N TU \"s\"\n* b 0..1 MS or TU \"s\" \"d\"\n* c 1..1 MS\n* d 0..1 MS string")
+                '(entity (logical (name "L")
+                                  (lrRule (addElementRule (path "a") "0..1" (flag "N") (targetType (name "TU")) "s"))
+                                  (lrRule (addElementRule (path "b") "0..1" (targetType (name "MS")) (targetType (name "TU")) "s" "d"))
+                                  (lrRule (sdRule (cardRule (path "c") "1..1" (flag "MS"))))
+                                  (lrRule (addElementRule (path "d") "0..1" (flag "MS") (elementType "string"))))))
+  (parameterize ([published-only? #t])
+    (check-equal? (tree "Logical: L\n* d 0..1 MS string") (refused 7))
+    (check-equal? (tree "Logical: L\n* d 0..1 contentReference #x") (refused 7))
+    (check-equal? (tree "Mapping: M\nTarget: http://x") (refused 3)))
   ;; `obeys` as a path, `and system` as a name or as the system
   (check-equal? (tree "Profile: P\nParent: Q\n* obeys obeys a\n* obeys obeys\n* obeys a and b")
                 '(entity (profile (name "P") (sdMetadata (parent (name "Q")))

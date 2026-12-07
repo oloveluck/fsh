@@ -1172,7 +1172,8 @@ brag's parser (loaded on first need), which made every error. Now:
   insertRule, in a RuleSet `* #a "d"` a concept) — but in a RuleSet `* insert R(x)`, no path, is a
   codeInsertRule (`param-insert?`): brag's parser answers that for every parameter list tried, it
   is what such rules have been read as (an indented one takes the concept's codes above it), and
-  it is kept. ANTLR would take the sdRule's insertRule there.
+  it is kept. ANTLR would take the sdRule's insertRule there. (Since the next entry it does:
+  ANTLR was asked, and SUSHI does the same.)
 - **One form is NOT read as brag's parser reads it**: `codes from valueset A and system and where
   and x`. The grammar reads it two ways (the names A, `system`, `where`, x; or the system `and`
   filtered `where and x`). brag's parser answers the second when the names before `and system`
@@ -1227,3 +1228,116 @@ brag's parser (loaded on first need), which made every error. Now:
   adds its UCUM hint to any "unexpected …" on a line that ends `= <number> <word>` (`* x = 3 ,`
   gets it for the comma), as before. grammar.rkt is still `#lang brag`, so `brag-lib` stays a
   dependency; nothing a program runs loads it.
+
+## The official grammar asked of ANTLR; a tokenizer written by hand (2026-12-07)
+The same day, the second half of the owner's rule ("Antlr and brag are means as ways to publish the
+grammar and should be shown as equivalent to the faster parser"): the brag port was equal to
+SUSHI's grammar by reading only, and lexing (br-parser-tools' generated lexer, a mode stack in a
+box, a token rebuilt three times) was most of a parse.
+- **SUSHI's grammar, vendored and recorded** (`parser/SOURCE.txt`): FSH.g4 is the file of SUSHI
+  v3.21.0/v3.21.1 (commit bbddab8, sha256 recorded); FSHLexer.g4 is the file of v3.6.1–v3.20.1
+  (commit 1450d27), ONE line behind 3.21.x: `MULTILINE_STRING: '"""' .*? '"""'` where 3.21.1 also
+  takes a quote before the closing `"""`. The tokenizer follows the vendored file; SOURCE.txt says
+  what to change in three places to follow 3.21.1. Neither file is edited.
+- **tests/antlr-test.rkt** (with `tests/antlr-compare.rkt`, which decides, and
+  `tests/antlr/Check.java`, which only runs ANTLR's generated lexer and parser over `doc` and
+  prints: the first lex error, the first refused token's offset, the tree, the tokens). Run where
+  `FSH_ANTLR` names antlr-4.13.2-complete.jar (the docs workflow fetches it from Maven Central,
+  pinned by SHA-256, and runs this test after the lexer and descent tests); skipped with a note
+  otherwise. ANTLR reads the two files with `-Werror` and nothing added (`doc : entity* EOF` is
+  already a start rule). It is given WHOLE documents (this package reads entity by entity; the
+  comparison joins its entities: `parse.rkt`'s `syntax` submodule, `document-syntax`, which is the
+  parse alone — no indentation pass, no lint, a parameterized RuleSet's definition held to its
+  form). Over 109,713 texts (the corpus of `tests/grammar-corpus.rkt`, now shared by the three
+  grammar tests, every text of up to three of 31 characters and of four of 12, up to two
+  characters after 34 mode-changing beginnings and after a rule's `*`, every pair of 83 words):
+  108,890 cut into the same tokens; of those both parsers read 8,117 with the rules nested the
+  same way in every one (the skeleton: rule names, kept tokens, `mostAlphaKeywords` spliced as
+  grammar.rkt splices it), and both refuse 100,773 at the same token in every one. Named classes,
+  counted, a difference of no class fails the test: tokens cut WIDER here on purpose (`reference`
+  70, `characteristic` 614, `quoted-code` 139 — all 823 refused by ANTLR, each an error here); two
+  forms the parser reads beyond FSH.g4 (`published-only?` in descent.rkt switches them off for the
+  comparison): an added element with no short (203) and a Mapping's `Target:` unquoted (28), each
+  reported by fsh/lint. Of the 101,596 texts ANTLR refuses, none passes here without an error.
+- **What ANTLR showed, and what changed** (each now also in grammar.rkt and descent.rkt, and
+  tests/descent-test.rkt at 0 disagreements):
+  - **In a RuleSet, `* insert R(x)` is an insertRule** (the sdRule's, listed first), as ANTLR
+    reads FSH.g4 — the last section's belief about ANTLR was right — and as SUSHI 3.21.1 compiles
+    it (asked: a RuleSet with a concept and indented `* insert R(x)` and `* insert S` under it,
+    inserted into a CodeSystem: both apply at the CodeSystem, neither to the concept). It was a
+    codeInsertRule with no code (`param-insert?`, gone), brag's reading. Top-level, the two compile
+    alike (compile.rkt turns a code insert with no code into an insert); under an indented PATH in
+    a RuleSet the old reading dropped the path, under a concept it took the concept's codes —
+    neither SUSHI's. Measured on the five guides: two mCODE RuleSets hold the form at the top
+    level; every artifact and diagnostic of the six vendored corpora is byte-identical before and
+    after (all changes of this entry together). brag's parser still answers the codeInsertRule;
+    descent-test names the form and counts it (34 token lists).
+  - **An added element with its short takes any type, a keyword too** (FSH.g4's `targetType`):
+    `* address 1..* N TU "short"` is the flag N and the type TU, with SUSHI's own warning ("The
+    targetType 'TU' appears to be a flag value…", fsh/lint); `* x 0..1 or "s"`, `* 7 0..1 from
+    "s"` are read. Without a short the types are no keywords (elementType), so a RuleSet's `* name
+    1..1 MS` stays a cardRule. `add-element-rule` tries the number of flags, most first.
+  - **`addCRElementRule` keeps its reference** (ast.rkt `lower-add-cr`): the keyword
+    `contentReference` was taken for the short and the reference dropped, so an element with no
+    short had one and fsh/lint said nothing. (sd.rkt still compiles no contentReference element:
+    a gap older than this, named.)
+  - **A parameterized RuleSet's definition has FSH.g4's form** (`param-ruleset-refused-at`): its
+    parameters, then a rule's `*` (`RuleSet: R(a)x = 1` was taken; it is refused at `x`).
+  - **The token rules, as FSHLexer.g4 writes them** (lexer.rkt and lexer-rules.rkt together):
+    `Reference(…)`, `CodeableReference(…)`, `Canonical(…)` are FSHLexer.g4's list of names joined
+    by `or` to the LAST `)` it can reach — so `Reference(Patient) or Reference(Group)` is ONE
+    token, as ANTLR and SUSHI cut it (SUSHI: "No definition for the type "Patient)""); it was two
+    targets here, silently. Now fsh/lint says so at the token (`joined-references`), and a
+    reference whose inside is no such list (`Reference(A B)`) too (`unreadable-references`). A
+    string takes only FSH's escapes (`\n \r \t \u \" \\`): `"a\|b"` where a name may stand is a
+    word, said by fsh/lint (`unclosed-strings`, also a string that does not end). A code's system
+    may hold a `#`; UNIT comes before CODE (`'a#b'` is a unit); a block comment ends at its first
+    `*/` and loses to a longer token (`/*#a*/` is a code); a comment before a rule's `*` ends in
+    its line break; a text not ending in one is read as if it did (SUSHI's importer adds one);
+    a context item or characteristic may be a code with a quoted part holding spaces; a `#"…"`
+    whose part is no CONCEPT_STRING is said by fsh/lint.
+- **parser/lexer.rkt is the tokenizer, written by hand** (`tokenize : string -> (listof Token)`,
+  `tokenize/partial`): a rule is a function from a place to where its match ends; at each place
+  the longest wins, of equals the first written (`consider!`); the modes (default, ruleset, param,
+  contexts, codes) a list. One `substring` a token. Tokens are `parser/token.rkt`'s `token-struct`
+  (brag's field names; brag/support brought the lexer generator with it), so parse.rkt, descent.rkt,
+  lint.rkt and compile.rkt's `instantiate-ruleset` (which re-reads substituted text through
+  parse-fsh-doc) did not notice. **parser/lexer-rules.rkt** is the old lexer, now the PUBLISHED
+  token rules: FSHLexer.g4 as br-parser-tools rules, loaded by tests alone.
+- **tests/lexer-test.rkt** holds the two equal — the same tokens (kind, value, offset, line,
+  column, span, skip?) up to the first text no rule takes, and the same diagnostic for it — over
+  1,716,310 texts: the corpus (the guides' files and the small texts also with Windows line ends),
+  50,476 with one token changed, 20,000 character soups, EVERY text of up to four of 31 characters
+  (one of each kind the rules tell apart; form feed is left out as the same kind as tab: 954,304),
+  of up to five of 12 (271,452), of up to three of 22 after each of 34 mode-changing beginnings
+  (379,270), every pair of 83 words: 0 differ, in 29 s. And in a fresh namespace, parsing right and
+  wrong FSH leaves lexer-rules.rkt, br-parser-tools/lex, brag/support and the cfg parser undeclared.
+- **Planted slips**: no-break space left out of the hand tokenizer's white space fails 2 of
+  lexer-test's 3 cases (the IPS files: 1 text; every text of up to four characters: 115,990) and 3
+  of antlr-test's 9; a reference's display not read in descent.rkt's `value!` fails 7 of
+  descent-test's 13 cases (26 IPS disagreements, 69 values, 85 generated, 19 ValueSet carets, 140
+  mutants) and 2 of antlr-test's 9. Both restored (cmp against the kept copies).
+- **Texts read or told differently**, over the 75,509 distinct texts of the corpus, HEAD's parse
+  (lexer, descent, lint) against this one: 397. Joined references now a lint error 65; a string
+  that is not one, now a lint error 37; a missing short now said 50; a flag keyword as an added
+  element's type, now read with SUSHI's warning 6; a RuleSet's `* insert R(x)` an insertRule 40
+  (no diagnostic changes); contentReference elements carrying their reference and short 59;
+  refused before and read now 3 (types `or`, `from`; a contentReference with no reference); read
+  before and refused now 12 (malformed parameterized RuleSet definitions, mutants); the same
+  refusal in other words or at another token 124 (the token as now cut: `unexpected codeable
+  reference `CodeableReference(Y) or CodeableReference(Y)``; the first mistake said first). The
+  importer oracle: 514 of 515 as before, now 408 + 95 + 11 (one case SUSHI logs without asserting
+  now agrees outright). No published text of the six corpora is read differently in effect.
+- **Measured** (one machine, the two alternated, the least of five, fresh processes, compiled):
+  tokenizing the 291 guide files 299 -> 64 ms; parsing them (tokens, entities, lint) 485 -> 229
+  ms; loading the parser and reading one entity 314 -> 264 ms; `raco fsh` over mCODE (racket -l
+  fsh/cli) 2.68 -> 2.57 s — the compile is the rest of it now.
+- Suite 961 -> 981 tests; every floor where it was: importer 514/515, IPS 109/111, mCODE 345/348,
+  Plan-Net 104/105, HRex 46/46, Genomics 136/137, GoFSH 117 and 348, golden 22/22 and the round
+  trip 22/22, sushi-reference.
+- **Left**: the lexer's MULTILINE_STRING follows the vendored FSHLexer.g4, one line behind SUSHI
+  3.21.1 (SOURCE.txt); `brag-lib` and `br-parser-tools-lib` stay dependencies (grammar.rkt and
+  lexer-rules.rkt, for the tests); ANTLR itself is the arbiter only where FSH_ANTLR is set (the
+  docs workflow). A method note: HEAD's parse was compared by loading a `git archive` copy of the
+  package through `PLTCOLLECTS="<copy>:"` (collection paths come before the package links), never
+  by stashing the working tree.

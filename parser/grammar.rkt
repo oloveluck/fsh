@@ -83,10 +83,13 @@ mappingRule:        /STAR path? /ARROW STRING (STRING | MULTILINE_STRING)? CODE?
 insertRule:         /STAR path? /KW_INSERT (RULESET_REFERENCE | paramRuleSetRef)
 codeInsertRule:     /STAR CODE* /KW_INSERT (RULESET_REFERENCE | paramRuleSetRef)
 ; SUSHI's grammar requires the short; its parser recovers from a missing one and reports it, so the
-; short is optional here and fsh/lint reports it (an elementType is never a flag keyword, so a
-; RuleSet's `* name 1..1 MS` stays a cardRule)
+; short is optional here and fsh/lint reports it. With its short an added element is FSH.g4's rule
+; as written (any targetType: a keyword too, `* x 0..1 N TU "short"` has the type TU). Without, its
+; types are no keywords (elementType), so that a RuleSet's `* name 1..1 MS` is a cardRule and nothing
+; else.
 addCRElementRule:   /STAR path CARD flag* KW_CONTENTREFERENCE (SEQUENCE | CODE) (STRING (STRING | MULTILINE_STRING)?)?
-addElementRule:     /STAR path CARD flag* elementType (/KW_OR elementType)* (STRING (STRING | MULTILINE_STRING)?)?
+addElementRule:     /STAR path CARD flag* targetType (/KW_OR targetType)* STRING (STRING | MULTILINE_STRING)?
+                  | /STAR path CARD flag* elementType (/KW_OR elementType)*
 elementType:        SEQUENCE | NUMBER | referenceType | canonical | codeableReferenceType
 pathRule:           /STAR path
 

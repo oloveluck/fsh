@@ -40,6 +40,16 @@ jobs:
             "https://github.com/oloveluck/fhir.git?path=fhir-server"
       - name: Test projects, the checker and the planted-mistake corpus
         run: raco test lint.rkt support.rkt support/symbols.rkt support/complete.rkt compile.rkt print.rkt decompile.rkt sd.rkt context.rkt instance.rkt project.rkt check.rkt caret.rkt parser/parse.rkt tests/golden-test.rkt tests/roundtrip-test.rkt tests/features-test.rkt tests/check-r4-test.rkt tests/ig-ips-test.rkt tests/ig-mcode-test.rkt tests/ig-plannet-test.rkt tests/ig-hrex-test.rkt tests/ig-genomics-test.rkt tests/gofsh-ips-test.rkt tests/gofsh-mcode-test.rkt tests/sushi-importer-test.rkt tests/pack-test.rkt
+      # The official grammar as ANTLR reads it: SUSHI's own FSHLexer.g4 and FSH.g4 (vendored in
+      # parser/, never edited) given to the ANTLR tool, its lexer and parser held to this package's
+      # tokenizer and parser over the test corpus. The jar is pinned by its SHA-256. Before it: the
+      # tokenizer held to the published token rules, the parser to the published grammar.
+      - name: The tokenizer and the parser, held to the published rules and to ANTLR
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/antlr.jar" https://repo1.maven.org/maven2/org/antlr/antlr4/4.13.2/antlr4-4.13.2-complete.jar
+          echo "eae2dfa119a64327444672aff63e9ec35a20180dc5b8090b7a6ab85125df4d76  $RUNNER_TEMP/antlr.jar" | sha256sum -c -
+          raco test parser/lexer.rkt parser/descent.rkt tests/lexer-test.rkt tests/descent-test.rkt
+          FSH_ANTLR="$RUNNER_TEMP/antlr.jar" raco test tests/antlr-test.rkt
       - name: Build the documentation
         run: |
           raco scribble +m --html --dest site --dest-name index.html --redirect-main https://docs.racket-lang.org/ ++style scribblings/manual.css scribblings/fsh.scrbl

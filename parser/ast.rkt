@@ -342,9 +342,12 @@
   (rule-add-element p card (collect-flags rest) (filter-map-targettypes rest)
                     (and (pair? strs) (car strs))
                     (and (pair? strs) (pair? (cdr strs)) (cadr strs))))
+;; addCRElementRule after its path and cardinality: flags, the keyword, the reference (a word's text
+;; or a code), then the short and the definition. (The keyword was taken for the short and the
+;; reference dropped: an element with no short had one, so fsh/lint said nothing of it.)
 (define (lower-add-cr p card rest)
-  (define strs (filter string? (filter-non-target rest)))
-  (rule-add-cr-element p card (collect-flags rest) #f
+  (match-define (list _keyword ref strs ...) (filter-non-target rest))
+  (rule-add-cr-element p card (collect-flags rest) (code-text ref)
                        (and (pair? strs) (car strs))
                        (and (pair? strs) (pair? (cdr strs)) (cadr strs))))
 (define (filter-non-target rest)

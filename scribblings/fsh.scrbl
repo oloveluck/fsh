@@ -876,7 +876,14 @@ as they do against the published package.}
 grammar (a port of SUSHI's FSH.g4) is kept as the published statement of what it reads: a test
 requires the parser generated from it to give the same tree, or to refuse the same token, for every
 guide above, SUSHI's test texts, thousands of generated and broken ones and every short sequence
-of tokens.}]
+of tokens. The tokenizer is written by hand too, and held the same way to SUSHI's token rules
+(written as the rules of a generated lexer): the same tokens, or the same refusal, for every text
+above and every short string of the characters the rules tell apart, 1.7 million texts in all.}
+@item{Both are held to SUSHI's own grammar files as the ANTLR tool reads them: over 109,713 FSH
+texts, ANTLR's lexer and parser cut the same tokens, read the same texts with the rules nested the
+same way, and refuse the others at the same token. The few texts this package cuts otherwise (a
+@tt{Reference(…)} that is no list of names, for one) ANTLR refuses too, and each is an error here,
+said where it is written.}]
 
 The repository's @tt{TESTING.md} says what the remaining differences are and how to run the tests.
 To work on the compiler itself, install the packages from source with the repositories side by
