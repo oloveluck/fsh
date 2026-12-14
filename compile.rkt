@@ -15,7 +15,10 @@
 ;;; entity dispatch, and the public API. The stages live beside it: context.rkt (parameters and
 ;;; helpers), sd.rkt (StructureDefinitions), instance.rkt (instances), caret-apply.rkt (carets),
 ;;; terminology.rkt (value sets and code systems).
-(require racket/match
+(require (only-in fhir/core/r5/codes code:type-derivation-rule code:binding-strength code:discriminator-type
+                  codes:discriminator-type codes:resource-slicing-rules)
+         (only-in fhir/kernel/code-set code-set-codes)
+         racket/match
          racket/string
          racket/contract racket/set (only-in json jsexpr->string)
          (only-in racket/list append-map last filter-map remove-duplicates take)
@@ -97,7 +100,7 @@
       (or (hash-ref code-systems system #f)
           (with-handlers ([exn:fail? (lambda (_) #f)]) (and (resolve-canonical-raw "CodeSystem" system) #t))))
     (for ([sd (in-list (of-kind "StructureDefinition"))]
-          #:when (equal? (hash-ref sd 'derivation #f) "constraint"))
+          #:when (equal? (hash-ref sd 'derivation #f) (code:type-derivation-rule "constraint")))
       (define e (for/first ([x (in-list entities)] #:when (and (fsh-profile? x) (equal? (entity-name x) (hash-ref sd 'name #f)))) x))
       (define type (hash-ref sd 'type #f))
       (when (and e (string? type) (type-registered? (string->symbol type)))
@@ -116,7 +119,7 @@
                                         shown mx type rel bmx mx bmx shown))))
           ;; a code bound to a value set whose code system nothing defines
           (let* ([b (hash-ref el 'binding #f)]
-                 [url (and (hash? b) (equal? (hash-ref b 'strength #f) "required")
+                 [url (and (hash? b) (equal? (hash-ref b 'strength #f) (code:binding-strength "required"))
                            (let ([u (hash-ref b 'valueSet #f)]) (and (string? u) (car (string-split u "|")))))]
                  [vs (and url (hash-ref value-sets url #f))]
                  [codes (let ([ts (hash-ref el 'type #f)])
@@ -409,13 +412,13 @@
         (for ([d (in-list (let ([ds (hash-ref slicing 'discriminator '())]) (if (list? ds) ds '())))] [i (in-naturals)])
           (define t (and (hash? d) (hash-ref d 'type #f)))
           (cond [(not t) (problem ".discriminator[~a].type: Missing required value" i)]
-                [(not (member t '("value" "exists" "pattern" "type" "profile" "position")))
+                [(not (member t (code-set-codes codes:discriminator-type)))
                  (problem ".discriminator[~a].type: Invalid value: #~a. Value must be one of #value, #exists, #pattern, #type, #profile, #position" i t)])
           (unless (and (hash? d) (hash-ref d 'path #f))
             (problem ".discriminator[~a].path: Missing required value" i)))
         (define rules (hash-ref slicing 'rules #f))
         (cond [(not rules) (problem ".rules: Missing required value")]
-              [(not (member rules '("closed" "open" "openAtEnd")))
+              [(not (member rules (code-set-codes codes:resource-slicing-rules)))
                (problem ".rules: Invalid value: #~a. Value must be one of #closed, #open, #openAtEnd" rules)])))))
 ;; slice-value-checks! : entity StructureDefinition -> void   a slice told by a value BESIDE its
 ;; discriminator: `component` sliced by `code` and `* component[weight].code.coding.code = #29463-7`
@@ -432,12 +435,12 @@
     (define (value-of el) (for/or ([k (in-list (hash-keys el))]) (regexp-match? #rx"^(fixed|pattern)[A-Z]" (symbol->string k))))
     (define (told? el)
       (or (value-of el)
-          (let ([b (hash-ref el 'binding #f)]) (and (hash? b) (equal? (hash-ref b 'strength #f) "required")))))
+          (let ([b (hash-ref el 'binding #f)]) (and (hash? b) (equal? (hash-ref b 'strength #f) (code:binding-strength "required"))))))
     (define (element-at id) (for/first ([x (in-list elements)] #:when (equal? (hash-ref x 'id #f) id)) x))
     (for* ([el (in-list elements)]
            [slicing (in-value (hash-ref el 'slicing #f))] #:when (hash? slicing)
            [d (in-list (let ([ds (hash-ref slicing 'discriminator '())]) (if (list? ds) ds '())))]
-           #:when (and (hash? d) (member (hash-ref d 'type #f) '("value" "pattern")))
+           #:when (and (hash? d) (member (hash-ref d 'type #f) (list (code:discriminator-type "value") (code:discriminator-type "pattern"))))
            [dp (in-value (hash-ref d 'path #f))] #:when (and (string? dp) (not (member dp '("$this" "url"))))
            [sl (in-list elements)]
            #:when (and (hash-ref sl 'sliceName #f)

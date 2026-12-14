@@ -12,7 +12,9 @@
 ;;; Only the workspace root's file is the workspace's guide; one further down belongs to a project
 ;;; kept inside it and is left alone.
 
-(require racket/contract racket/list racket/string racket/file racket/runtime-path
+(require racket/match
+         (only-in fhir/core/r5/codes code:issue-severity code:issue-type)
+         racket/contract racket/list racket/string racket/file racket/runtime-path
          fhir/lang/workspace
          (only-in fhir/registry registered-by)
          (only-in fhir/data-source current-data-source data-source-read)
@@ -78,13 +80,14 @@
 (define (resource-problems file text ig)
   (define oo (with-handlers ([exn:fail? (lambda (_) #f)]) (apply-operation "$validate" ig)))
   (for*/list ([i (in-list (if (hash? oo) (hash-ref oo 'issue '()) '()))]
-              [sev (in-value (case (hash-ref i 'severity #f) [("error" "fatal") 'error] [else #f]))]
+              [sev (in-value (match (hash-ref i 'severity #f)
+                                    [(or (code:issue-severity "error") (code:issue-severity "fatal")) 'error] [_ #f]))]
               #:when sev)
     (define where (let ([e (hash-ref i 'expression (hash-ref i 'location '()))]) (and (pair? e) (string? (car e)) (car e))))
     (define key (and where (let ([m (regexp-match #px"^ImplementationGuide[.]([A-Za-z]+)" where)]) (and m (cadr m)))))
     (define at (or (and key (key-line text (if (equal? key "dependsOn") "dependencies" key))) (cons 1 1)))
     (diagnostic 'ig 'validate sev
-                (format "~a~a" (if where (string-append where ": ") "") (hash-ref i 'diagnostics (hash-ref i 'code "invalid")))
+                (format "~a~a" (if where (string-append where ": ") "") (hash-ref i 'diagnostics (hash-ref i 'code (code:issue-type "invalid"))))
                 (loc (path-string file) (car at) (cdr at) #f #f))))
 
 ;; pins-problems : file text -> diagnostics   the expansion parameters the guide names

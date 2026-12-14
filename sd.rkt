@@ -21,7 +21,11 @@
          (only-in fhir/spec-package spec-package-path)
          "context.rkt"
          "instance.rkt"
-         "caret-apply.rkt")
+         "caret-apply.rkt"
+         fhir/core/r4/codes
+         (only-in fhir/core/r4/extensions ext:structuredefinition-type-characteristics ext:elementdefinition-bindingName
+                  ext:structuredefinition-explicit-type-name ext:structuredefinition-standards-status)
+         (only-in fhir/kernel/extension-definition extension-definition-url))
 (provide
  (contract-out
   ;; a Profile / Extension -> its StructureDefinition (differential), the Invariants by name
@@ -127,18 +131,18 @@
                         'name name
                         'title (assoc-ref meta 'title)
                         'description (assoc-ref meta 'description)
-                        'status (or (fsh-config-status) "active")
+                        'status (or (fsh-config-status) (code:publication-status "active"))
                         'fhirVersion (fsh-fhir-version)
                         ;; a profile shares its base's kind: Coding/CodeableConcept profiles are complex-type
-                        'kind (cond [ext? "complex-type"]
+                        'kind (cond [ext? (code:structure-definition-kind "complex-type")]
                                     [(let ([b (and (sd-index-available?) (resolve-sd-raw base-type))])
                                        (and (hash? b) (hash-ref b 'kind #f)))]
                                     [(and (type-registered? (string->symbol base-type))
-                                          (not (char-upper-case? (string-ref base-type 0)))) "primitive-type"]
-                                    [else "resource"])
+                                          (not (char-upper-case? (string-ref base-type 0)))) (code:structure-definition-kind "primitive-type")]
+                                    [else (code:structure-definition-kind "resource")])
                         'type base-type
                         'baseDefinition parent-url
-                        'derivation "constraint"
+                        'derivation (code:type-derivation-rule "constraint")
                         ;; no `mapping`: SUSHI writes none (the IG Publisher adds the base's)
                         ;; a profile that changes nothing still has a differential: its root element
                         ;; alone, as SUSHI writes it (it had none)
@@ -226,13 +230,13 @@
   (define parent-sd (let ([u (hash-ref (current-logicals) (resolve-alias parent (current-aliases)) #f)]) (and u ((current-profile-sd) u))))
   (define inherited-characteristics
     (if (hash? parent-sd)
-        (filter (lambda (e) (equal? (hash-ref e 'url #f) "http://hl7.org/fhir/StructureDefinition/structuredefinition-type-characteristics"))
+        (filter (lambda (e) (equal? (hash-ref e 'url #f) (extension-definition-url ext:structuredefinition-type-characteristics)))
                 (let ([x (hash-ref parent-sd 'extension '())]) (if (list? x) x '())))
         '()))
   (define characteristics
     (append inherited-characteristics
             (for/list ([c (in-list (or (assoc-ref meta 'characteristics) '()))])
-              (hasheq 'url "http://hl7.org/fhir/StructureDefinition/structuredefinition-type-characteristics"
+              (hasheq 'url (extension-definition-url ext:structuredefinition-type-characteristics)
                       'valueCode (strip# (regexp-replace #px"[\\s,]+$" c ""))))))
   ;; the element paths of a logical/custom resource root at the entity id, not a FHIR type
   (define root (let ([short (or (assoc-ref meta 'title) name)])
@@ -245,12 +249,12 @@
      (drop-false
       (hasheq 'resourceType "StructureDefinition" 'id id 'url self-url 'version (fsh-config-version) 'name name
               'title (assoc-ref meta 'title) 'description (assoc-ref meta 'description)
-              'status (or (fsh-config-status) "active") 'fhirVersion (fsh-fhir-version)
-              'kind (if logical? "logical" "resource")
+              'status (or (fsh-config-status) (code:publication-status "active")) 'fhirVersion (fsh-fhir-version)
+              'kind (if logical? (code:structure-definition-kind "logical") (code:structure-definition-kind "resource"))
               'type (if logical? self-url id)
               ;; a Parent that is a logical model of this document is named by its url
               'baseDefinition (or (hash-ref (current-logicals) (resolve-alias parent (current-aliases)) #f) (sd-url parent))
-              'derivation "specialization"
+              'derivation (code:type-derivation-rule "specialization")
               'extension (and (pair? characteristics) characteristics)
               'differential (hasheq 'element diff)))
      'abstract #f)
@@ -350,8 +354,8 @@
                     [else #f]))
   (define inherited (and key pe (hash? pe) (hash-ref pe key #f)))
   (define (without-core-hints exts)                       ; the core package's own annotations SUSHI drops
-    (filter (lambda (e) (not (member (hash-ref e 'url #f) '("http://hl7.org/fhir/StructureDefinition/elementdefinition-bindingName"
-                                                            "http://hl7.org/fhir/StructureDefinition/structuredefinition-explicit-type-name"))))
+    (filter (lambda (e) (not (member (hash-ref e 'url #f) (list (extension-definition-url ext:elementdefinition-bindingName)
+                                                            (extension-definition-url ext:structuredefinition-explicit-type-name)))))
             (if (list? exts) exts '())))
   (cond
     [(or (not inherited) (hash-has-key? h key)) h]
@@ -410,7 +414,7 @@
            (values elems order)
            (upd elems order rid rpath rslice (lambda (h) (apply-flags h flags))))]
       ;; `from VS` without a strength is a required binding (FSH's default)
-      [(rule-binding p vs str)  (upd elems order rid rpath rslice (lambda (h) (hash-set h 'binding (drop-false (hasheq 'strength (if str (symbol->string str) "required") 'valueSet (and vs (valueset-url vs)))))))]
+      [(rule-binding p vs str)  (upd elems order rid rpath rslice (lambda (h) (hash-set h 'binding (drop-false (hasheq 'strength (if str (symbol->string str) (code:binding-strength "required")) 'valueSet (and vs (valueset-url vs)))))))]
       [(rule-only p types)
        (define new-types (only-types base-type rpath types (parent-types rpath)))
        ;; an `only` naming exactly the base element's types narrows nothing: SUSHI emits no element
@@ -530,7 +534,7 @@
   (define r5 (spec-package-path "hl7.fhir.r5.core.tgz" #:optional? #t))
   (and r5 (regexp-match? #px"^[A-Z][A-Za-z]+$" name)
        (let ([sd (parameterize ([current-sd-packages (list r5)]) (resolve-sd-raw name))])
-         (and (hash? sd) (equal? (hash-ref sd 'kind #f) "resource")))))
+         (and (hash? sd) (equal? (hash-ref sd 'kind #f) (code:structure-definition-kind "resource"))))))
 ;; parent-candidates : -> (listof string)   the names a Parent may take here: the registered FHIR
 ;; types and this document's profiles, extensions and logical models (for "did you mean")
 (define (parent-candidates)
@@ -660,8 +664,10 @@
   (define el (base-element base-type path))
   (and el (for/list ([t (in-list (hash-ref el 'type '()))]) (hash-ref t 'code #f))))
 ;; the type-slicing a choice element gets when one of its types is constrained by name (SUSHI)
-(define type-slicing (hasheq 'discriminator (list (hasheq 'type "type" 'path "$this")) 'ordered #f 'rules "open"))
-(define url-slicing (hasheq 'discriminator (list (hasheq 'type "value" 'path "url")) 'ordered #f 'rules "open"))
+(define type-slicing (hasheq 'discriminator (list (hasheq 'type (code:discriminator-type "type") 'path "$this")) 'ordered #f
+                            'rules (code:resource-slicing-rules "open")))
+(define url-slicing (hasheq 'discriminator (list (hasheq 'type (code:discriminator-type "value") 'path "url")) 'ordered #f
+                           'rules (code:resource-slicing-rules "open")))
 ;; ensure-choice-parents : elems order id -> elems order   for each `x[x]:name` segment in `id`, the
 ;; `x[x]` element exists and carries the type slicing
 (define (ensure-choice-parents elems order id)
@@ -756,7 +762,7 @@
      (define base-min (let ([b (base-element base-type (hash-ref (hash-ref elems id (hash)) 'path ""))]) (and b (hash-ref b 'min #f))))
      (if (and (list? disc)
               (for/or ([d (in-list disc)])
-                (and (hash? d) (member (hash-ref d 'type #f) '("value" "pattern")) (equal? (hash-ref d 'path #f) rel)))
+                (and (hash? d) (member (hash-ref d 'type #f) (list (code:discriminator-type "value") (code:discriminator-type "pattern"))) (equal? (hash-ref d 'path #f) rel)))
               (equal? base-min 0)
               (not (hash-has-key? (hash-ref elems id (hash)) 'min)))
          (hash-update elems id (lambda (h) (hash-set h 'min 1)))
@@ -879,12 +885,12 @@
 (define (add-extension-header sd [default-context? #t])
   (define with-context
     ;; the default context (Element) only when the Extension sets none itself (`^context[+]…`)
-    (hash-set sd 'context (if default-context? (list (hasheq 'type "element" 'expression "Element")) (hash-ref sd 'context #f))))
+    (hash-set sd 'context (if default-context? (list (hasheq 'type (code:extension-context-type "element") 'expression "Element")) (hash-ref sd 'context #f))))
   ;; SUSHI marks an R5+ Extension bindable; it writes no type-characteristics on an R4 one
   (if (regexp-match? #rx"^4[.]" (fsh-fhir-version))
       with-context
-      (hash-set with-context 'extension (list (hasheq 'url "http://hl7.org/fhir/StructureDefinition/structuredefinition-type-characteristics"
-                                                       'valueCode "can-bind")))))
+      (hash-set with-context 'extension (list (hasheq 'url (extension-definition-url ext:structuredefinition-type-characteristics)
+                                                       'valueCode (code:type-characteristics-code "can-bind"))))))
 
 ;; context-entries : (listof ContextItem) -> (listof jsexpr)   `Context:` as SUSHI writes it: a quoted
 ;; item is a FHIRPath expression; an unquoted one is an extension when it names one (this
@@ -893,12 +899,12 @@
   (for/list ([it (in-list items)])
     (define raw (string-trim (regexp-replace #px"\\s*,\\s*$" (cadr it) "")))
     (match (regexp-match #px"^\"(.*)\"$" raw)
-      [(list _ expr) (hasheq 'type "fhirpath" 'expression (regexp-replace* #px"\\\\(.)" expr "\\1"))]
+      [(list _ expr) (hasheq 'type (code:extension-context-type "fhirpath") 'expression (regexp-replace* #px"\\\\(.)" expr "\\1"))]
       [_ (define n (resolve-alias raw (current-aliases)))
          (define url (context-extension-url n))
          (if url
-             (hasheq 'type "extension" 'expression url)
-             (hasheq 'type "element" 'expression n))])))
+             (hasheq 'type (code:extension-context-type "extension") 'expression url)
+             (hasheq 'type (code:extension-context-type "element") 'expression n))])))
 
 ;; context-extension-url : String -> (or String #f)   the canonical of an Extension named by name, id or url
 (define (context-extension-url n)
@@ -981,9 +987,11 @@
                                   ;; element carries the same status (the mark is taken off on the way out)
                                   (list (hasheq 'url standards-status-url 'valueCode code 'stated #t)))))]
           [else h])))
-(define standards-status-url "http://hl7.org/fhir/StructureDefinition/structuredefinition-standards-status")
+(define standards-status-url (extension-definition-url ext:structuredefinition-standards-status))
 ;; standards-status : flag -> string | #f   the status a flag states: TU trial-use, N normative, D draft
-(define (standards-status f) (case f [(TU) "trial-use"] [(N) "normative"] [(D) "draft"] [else #f]))
+(define (standards-status f) (case f
+                               [(TU) (code:standards-status "trial-use")] [(N) (code:standards-status "normative")]
+                               [(D) (code:standards-status "draft")] [else #f]))
 ;; standards-status-of : element -> string | #f   the standards status an element carries
 (define (standards-status-of el)
   (for/or ([x (in-list (let ([x (hash-ref el 'extension '())]) (if (list? x) x '())))])
@@ -1009,7 +1017,7 @@
         sd)))
 (define (inject-mapping sd mid decl rules)
   ;; element ids start with the type name — for a logical model (whose type is its url) with its id
-  (define base-type (if (equal? (hash-ref sd 'kind #f) "logical") (hash-ref sd 'id) (hash-ref sd 'type)))
+  (define base-type (if (equal? (hash-ref sd 'kind #f) (code:structure-definition-kind "logical")) (hash-ref sd 'id) (hash-ref sd 'type)))
   (define sd1 (hash-update sd 'mapping (lambda (ms) (append (if (list? ms) ms '()) (list decl))) '()))
   (define diff (hash-ref (hash-ref sd1 'differential (hasheq)) 'element '()))
   (define diff2

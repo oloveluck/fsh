@@ -1,6 +1,7 @@
 #lang racket/base
 ;;; terminology.rkt — ValueSet / CodeSystem -> compose / concept.
-(require racket/match racket/string racket/list
+(require (only-in fhir/core/r5/codes code:publication-status code:filter-operator code:codesystem-content-mode)
+         racket/match racket/string racket/list
          racket/contract
          "parser/ast.rkt"
          (only-in fhir/serialize/jsexpr-util drop-false)
@@ -32,7 +33,7 @@
    (drop-false
     (hasheq 'resourceType "ValueSet" 'id id
             'url (string-append (canonical-base) "/ValueSet/" id)
-            'version (fsh-config-version) 'name (fsh-valueset-name e) 'status (or (fsh-config-status) "active")
+            'version (fsh-config-version) 'name (fsh-valueset-name e) 'status (or (fsh-config-status) (code:publication-status "active"))
             'title (assoc-ref meta 'title) 'description (assoc-ref meta 'description)
             ;; no compose for a value set that includes and excludes nothing (it was `{}`)
             'compose (and (or (pair? incl) (pair? excl))
@@ -104,7 +105,7 @@
     (for/list ([d (in-list (find-nodes tree 'vsFilterDefinition))])
       (match-define (list _ (list 'name prop) (list 'vsFilterOperator op) val ...) d)
       ;; FHIR's FilterOperator code is spelled `descendent-of`; FSH accepts `descendant-of` for it
-      (drop-false (hasheq 'property prop 'op (if (equal? op "descendant-of") "descendent-of" op)
+      (drop-false (hasheq 'property prop 'op (if (equal? op "descendant-of") (code:filter-operator "descendent-of") op)
                           'value (and (pair? val) (filter-value (car val)))))))
   (define codes (find-nodes (cons 'root (find-nodes tree 'vsConceptComponent)) 'code))
   (define split (for/list ([c (in-list codes)]) (call-with-values (lambda () (split-code (code-text* (cadr c)))) cons)))
@@ -154,9 +155,9 @@
    (drop-false
     (hasheq 'resourceType "CodeSystem" 'id id
             'url (string-append (canonical-base) "/CodeSystem/" id)
-            'version (fsh-config-version) 'name (fsh-codesystem-name e) 'status (or (fsh-config-status) "active")
+            'version (fsh-config-version) 'name (fsh-codesystem-name e) 'status (or (fsh-config-status) (code:publication-status "active"))
             'title (assoc-ref meta 'title) 'description (assoc-ref meta 'description)
-            'content "complete" 'concept (let ([cs (apply-concept-carets concepts (fsh-codesystem-rules e))]) (and (pair? cs) cs))
+            'content (code:codesystem-content-mode "complete") 'concept (let ([cs (apply-concept-carets concepts (fsh-codesystem-rules e))]) (and (pair? cs) cs))
             'count (and (pair? concepts) (count-concepts concepts))))
    (fsh-codesystem-rules e)))
 ;; apply-concept-carets : concepts rules -> concepts   a caret on a concept (`* #a ^property[0].code =

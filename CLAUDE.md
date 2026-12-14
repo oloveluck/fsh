@@ -1359,3 +1359,16 @@ still reads both as 3.21 does (the SUSHI its output is held to); `published-only
 refuses them for the comparison, and tests/antlr-test.rkt counts them as a third class,
 `multiline-string` (11 texts), the only texts ANTLR refuses that pass here without an error (4).
 Pinned now: of the 108,890 texts cut alike, 8,110 read alike and 100,780 refused at the same token.
+
+**FHIR's codes through the generated core sets** (2026-12-14; the fhir repository's CLAUDE.md, "The
+spec-driven sweep, over the core"). The modules where this language meets FHIR name a code of a
+published code system as `(code:<set> "x")` from `fhir/core/r4/codes` or `fhir/core/r5/codes`
+(generated from the core packages), a core extension by `ext:<name>` from `fhir/core/r4/extensions`,
+and a set's codes by `code-set-codes` where a list was typed. `tests/spec-driven-test.rkt` holds
+them to it, each exception named with its reason; the language's own words (lexer, parser,
+printer, editor support) are not held. No answer changed.
+Here: the lint's filter operators are `codes:filter-operator` and SUSHI's spelling
+`descendant-of`; a sushi-config.yaml's status is checked against `codes:publication-status`; the
+standards status a TU/N/D flag states and an Extension's `can-bind` characteristic are R4 sets of
+the core and extensions packages. The IG Publisher's `ig-parameter` extension stays text: its
+package (hl7.fhir.uv.tools) is not vendored.

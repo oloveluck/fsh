@@ -16,7 +16,8 @@
 ;;; check-fsh-project : dir [#:capability id] -> check-report
 ;;;   never exits; everything is a fhir/diagnostic (lang 'fsh, phase 'compile | 'validate | 'server)
 
-(require racket/contract racket/list racket/string racket/file racket/path
+(require (only-in fhir/core/r5/codes code:issue-severity)
+         racket/contract racket/list racket/string racket/file racket/path
          "context-hint.rkt"
          (only-in fhir/diagnostic diagnostic diagnostic-severity loc-source loc-line loc-column attached-loc)
          (only-in fhir/sd/sd-index current-sd-packages)
@@ -137,7 +138,8 @@
       (for/list ([a0 (in-list examples)])
         (define a (claiming a0 (hash-ref required (hash-ref a0 'resourceType "") '())))
         (for/list ([i (in-list (validate-issues (strip-jnum a)))]
-                   #:when (member (issue-severity i) '("error" "fatal" "warning")))
+                   #:when (member (issue-severity i) (list (code:issue-severity "error") (code:issue-severity "fatal")
+                                                  (code:issue-severity "warning"))))
           (issue->diagnostic i a (instance-for a0) profiles)))))   ; a0: the artifact as compiled (a claims more)
   (delete-directory/files tmp #:must-exist? #f)
   (values examples
@@ -186,7 +188,7 @@
       (if (and (not rule) m (regexp-match? #rx"minimum required" (issue-msg i)))
           (format " (no rule of ~a writes `~a`)" (fsh-instance-name (car inst)) (cadr m))
           "")))
-  (diagnostic 'fsh 'validate (string->symbol (if (equal? (issue-severity i) "warning") "warning" "error"))
+  (diagnostic 'fsh 'validate (if (equal? (issue-severity i) (code:issue-severity "warning")) 'warning 'error)
               (format "instance ~a: ~a: ~a~a~a" (fsh-instance-name (car inst)) path (issue-msg i) unwritten (or prof-note ""))
               at))
 ;; constraint-kinds : issue-message -> (listof rule-predicate) | #f   the profile rules that could have

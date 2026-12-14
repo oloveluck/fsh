@@ -18,7 +18,11 @@
 ;;; `status` is `draft` when the file gives none (a guide under development), `name` is made from
 ;;; the id when the file gives none (FHIR requires both).
 
-(require racket/contract racket/list racket/string racket/match racket/set
+(require (only-in fhir/core/r5/codes code:contact-point-system code:publication-status codes:publication-status)
+         (only-in fhir/core/r4/extensions ext:cqf-expansionParameters)
+         (only-in fhir/kernel/extension-definition extension-definition-url)
+         (only-in fhir/kernel/code-set code-set-codes)
+         racket/contract racket/list racket/string racket/match racket/set
          (only-in fhir/diagnostic diagnostic diagnostic? loc)
          (only-in fhir/package read-package)
          (only-in fhir/suggest did-you-mean)
@@ -77,7 +81,7 @@
 (define (contact c)
   (define publisher (match (yref (ig-config-yaml c) "publisher") [(? ymap? m) m] [(cons (? ymap? m) _) m] [_ #f]))
   (define telecom
-    (for*/list ([system (in-list '("url" "email"))]
+    (for*/list ([system (in-list (list (code:contact-point-system "url") (code:contact-point-system "email")))]
                 [value (in-value (and publisher (str (yref publisher system))))] #:when value)
       (hasheq 'system system 'value value)))
   (if (null? telecom) '() (list (drop-absent (hasheq 'name (ig-config-publisher c) 'telecom telecom)))))
@@ -196,7 +200,7 @@
 ;; ---- the guide ---------------------------------------------------------------------------------
 ;; expansion-parameters : ig-config resources -> Parameters | #f   the guide's pinned versions: the
 ;; Parameters resource the file names (ig-config-expansion-parameters) among the project's
-(define expansion-parameters-extension "http://hl7.org/fhir/StructureDefinition/cqf-expansionParameters")
+(define expansion-parameters-extension (extension-definition-url ext:cqf-expansionParameters))
 (define (expansion-parameters c resources)
   (define id (ig-config-expansion-parameters c))
   (and id (findf (lambda (r) (and (equal? (hash-ref r 'resourceType #f) "Parameters") (equal? (hash-ref r 'id #f) id))) resources)))
@@ -222,7 +226,7 @@
            'version (ig-config-version c)
            'name (or (ig-config-name c) (machine-name id))
            'title (ig-config-title c)
-           'status (or (ig-config-status c) "draft")
+           'status (or (ig-config-status c) (code:publication-status "draft"))
            'experimental (if (eq? (ig-config-experimental c) #t) #t 'absent)
            'date (given "date")
            'publisher (ig-config-publisher c)
@@ -336,8 +340,8 @@
   (define telecom (match (hash-ref ig 'contact '()) [(cons (? hash? c) _) (hash-ref c 'telecom '())] [_ '()]))
   (define (reached-by system) (for/first ([t (in-list telecom)] #:when (equal? (hash-ref t 'system #f) system)) (str (hash-ref t 'value #f))))
   (define publisher
-    (if (or (reached-by "url") (reached-by "email"))
-        (list (cons "name" (get 'publisher)) (cons "url" (reached-by "url")) (cons "email" (reached-by "email")))
+    (if (or (reached-by (code:contact-point-system "url")) (reached-by (code:contact-point-system "email")))
+        (list (cons "name" (get 'publisher)) (cons "url" (reached-by (code:contact-point-system "url"))) (cons "email" (reached-by (code:contact-point-system "email"))))
         (get 'publisher)))
   (define definition (let ([d (hash-ref ig 'definition #f)]) (if (hash? d) d (hasheq))))
   (define entries
@@ -408,9 +412,9 @@
       (if (ig-config-fhir-version c) '()
           (list (problem 'warning "no `fhirVersion`: 4.0.1 is used" top)))
       (let ([s (ig-config-status c)])
-        (if (or (not s) (member s '("draft" "active" "retired" "unknown"))) '()
+        (if (or (not s) (member s (code-set-codes codes:publication-status))) '()
             (list (problem 'error (format "status `~a` is not draft, active, retired or unknown~a" s
-                                          (did-you-mean s '("draft" "active" "retired" "unknown")))
+                                          (did-you-mean s (code-set-codes codes:publication-status)))
                            (key-line text "status")))))
       ;; a dependency no package at hand provides: what it defines will not resolve
       (let-values ([(_found missing) (dependency-packages (ig-config-dependencies c))])

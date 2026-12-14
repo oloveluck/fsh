@@ -2,7 +2,8 @@
 ;;; instance.rkt — Instance -> a plain resource: schema-driven nesting (resolve.rkt), soft indices, named
 ;;; slices in their positions, the required values an InstanceOf profile implies (assign-required),
 ;;; meta.profile. `coerce`, `external-sd` and `instance-base` serve the StructureDefinition side too.
-(require racket/match
+(require (only-in fhir/core/r5/codes code:type-derivation-rule)
+         racket/match
          racket/string
          racket/contract
          (only-in racket/list make-list last remove-duplicates drop-right take append-map)
@@ -259,7 +260,7 @@
 (define (external-sd n)
   (and (not (type-registered? (string->symbol n)))
        (let ([sd (or (and (sd-index-available?) (resolve-sd-raw n)) (registered-sd n))])
-         (and (hash? sd) (equal? (hash-ref sd 'derivation #f) "constraint") sd))))
+         (and (hash? sd) (equal? (hash-ref sd 'derivation #f) (code:type-derivation-rule "constraint")) sd))))
 ;; registered-sd : name|id|url -> StructureDefinition jsexpr | #f   one a module already required
 ;; registered (fhir/registry: a `#lang fsh` module registers what it defines), by url, id or name — so
 ;; a file of examples runs after the module of its profiles is required (`InstanceOf: IntakePatient`

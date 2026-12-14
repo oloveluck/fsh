@@ -11,7 +11,9 @@
 ;;; spaces around it. Each is an error positioned where it is written. The oracle is SUSHI's own
 ;;; importer test suite (tests/sushi-importer-test.rkt).
 
-(require racket/match racket/list racket/string racket/contract
+(require (only-in fhir/core/r5/codes code:filter-operator codes:filter-operator)
+         (only-in fhir/kernel/code-set code-set-codes)
+         racket/match racket/list racket/string racket/contract
          "parser/token.rkt"
          (only-in fhir/diagnostic diagnostic diagnostic? loc loc-source attached-loc)
          "parser/ast.rkt")
@@ -328,23 +330,24 @@
               [msg (in-value (filter-definition-problem d))] #:when msg)
     (err l msg)))
 (define filter-operators
-  '("=" "is-a" "descendent-of" "descendant-of" "is-not-a" "regex" "in" "not-in" "generalizes" "child-of" "descendent-leaf" "exists"))
+  ;; FHIR's filter operators, and SUSHI's spelling `descendant-of`
+  (cons "descendant-of" (code-set-codes codes:filter-operator)))
 ;; filter-definition-problem : vsFilterDefinition datum -> string|#f
 (define (filter-definition-problem d)
   (match d
     [(list 'vsFilterDefinition _ (list 'vsFilterOperator op))
      (cond [(not (member op filter-operators)) (format "\"~a\" is not a filter operator" op)]
-           [(equal? op "exists") #f]
+           [(equal? op (code:filter-operator "exists")) #f]
            [else (format "The \"~a\" filter needs a value" op)])]
     [(list 'vsFilterDefinition _ (list 'vsFilterOperator op) v)
      (define kind (filter-value-kind v))
      (cond
        [(not (member op filter-operators)) (format "\"~a\" is not a filter operator" op)]
-       [(member op '("=" "is-a" "descendent-of" "descendant-of" "is-not-a" "in" "not-in" "generalizes" "child-of" "descendent-leaf"))
+       [(member op (remove* (list (code:filter-operator "regex") (code:filter-operator "exists")) filter-operators))
         (and (not (memq kind '(code string))) (format "The \"~a\" filter value must be a code or string" op))]
-       [(equal? op "regex")
+       [(equal? op (code:filter-operator "regex"))
         (and (not (memq kind '(regex string))) (format "The \"~a\" filter value must be a regex or string" op))]
-       [(equal? op "exists")
+       [(equal? op (code:filter-operator "exists"))
         (and (not (or (eq? kind 'boolean)
                       (and (eq? kind 'string) (member (cadr v) '("true" "false")))))
              "The \"exists\" filter value must be a boolean value or a string value of \"true\" or \"false\"")]

@@ -18,7 +18,11 @@
          "parser/ast.rkt"
          (only-in "print.rkt" print-doc)
          (only-in fhir/serialize/to-json node->jsexpr)
-         (only-in fhir/model/node fhir?))
+         (only-in fhir/model/node fhir?)
+         (only-in fhir/core/r5/codes code:filter-operator code:codesystem-content-mode code:type-derivation-rule
+                  code:structure-definition-kind code:binding-strength)
+         (only-in fhir/core/r4/extensions ext:structuredefinition-type-characteristics)
+         (only-in fhir/kernel/extension-definition extension-definition-url))
 
 (provide
  (contract-out
@@ -210,13 +214,13 @@
 ;; filter->node : ValueSet filter -> vsFilterDefinition datum   `property op value`: a code for the
 ;; concept operators, true/false for exists, /re/ for regex, a string otherwise
 (define (filter->node f)
-  (define op (hash-ref f 'op "="))
+  (define op (hash-ref f 'op (code:filter-operator "=")))
   (define v (hash-ref f 'value ""))
   (define value
-    (cond [(member op '("is-a" "is-not-a" "descendent-of" "generalizes" "child-of" "descendent-leaf"))
+    (cond [(member op (list (code:filter-operator "is-a") (code:filter-operator "is-not-a") (code:filter-operator "descendent-of") (code:filter-operator "generalizes") (code:filter-operator "child-of") (code:filter-operator "descendent-leaf")))
            (list 'code (code-tok (string-append "#" v)))]
-          [(equal? op "exists") (equal? v "true")]
-          [(equal? op "regex") (list 'regex v)]
+          [(equal? op (code:filter-operator "exists")) (equal? v "true")]
+          [(equal? op (code:filter-operator "regex")) (list 'regex v)]
           [else v]))
   (list 'vsFilterDefinition (list 'name (hash-ref f 'property "concept")) (list 'vsFilterOperator op) (list 'vsFilterValue value)))
 
@@ -224,7 +228,8 @@
   (define rules
     (append
      (concepts->rules (hash-ref js 'concept '()) '())
-     (if (member (hash-ref js 'content "complete") '("complete" #f)) '() (list (rule-caret #f "^content" (hash-ref js 'content))))
+     (if (member (hash-ref js 'content (code:codesystem-content-mode "complete"))
+                 (list (code:codesystem-content-mode "complete") #f)) '() (list (rule-caret #f "^content" (hash-ref js 'content))))
      (caret-rest js (append publisher-only '(resourceType id title description concept name content url status version count)))))
   (fsh-codesystem (entity-name js "CodeSystem") (append (id-meta js) (sd-meta js)) rules))
 
@@ -240,7 +245,7 @@
 (define (decompile-sd js)
   (cond
     ;; logical models & custom resources derive by specialization
-    [(equal? (hash-ref js 'derivation #f) "specialization") (decompile-logical-resource js)]
+    [(equal? (hash-ref js 'derivation #f) (code:type-derivation-rule "specialization")) (decompile-logical-resource js)]
     ;; extensions: emit minimal FSH, let the forward compiler regenerate the scaffold
     [(equal? (hash-ref js 'type #f) "Extension") (decompile-extension js)]
     [else (decompile-profile-extension js)]))
@@ -248,9 +253,9 @@
 ;; Logical / custom Resource -> addElement rules (element paths root at the entity id); what else
 ;; an element says (comment, mapping, …) follows as carets on it, the type-characteristics
 ;; extensions are `Characteristics:`, and the rest of the definition is caret'd at the top
-(define type-characteristics-url "http://hl7.org/fhir/StructureDefinition/structuredefinition-type-characteristics")
+(define type-characteristics-url (extension-definition-url ext:structuredefinition-type-characteristics))
 (define (decompile-logical-resource js)
-  (define logical? (equal? (hash-ref js 'kind #f) "logical"))
+  (define logical? (equal? (hash-ref js 'kind #f) (code:structure-definition-kind "logical")))
   (define name (entity-name js "Model"))
   (define parent (let ([p (hash-ref js 'baseDefinition #f)]) (and p (parent-name p))))
   (define exts (let ([x (hash-ref js 'extension '())]) (if (list? x) x '())))
@@ -447,7 +452,7 @@
   (when (eq? (hash-ref elt 'mustSupport 'absent) #f) (add! (rule-caret rel "^mustSupport" #f)))
   (let ([b (hash-ref elt 'binding #f)])
     (when (and b (hash-ref b 'valueSet #f))
-      (add! (rule-binding rel (hash-ref b 'valueSet) (string->symbol (hash-ref b 'strength "required")))))
+      (add! (rule-binding rel (hash-ref b 'valueSet) (string->symbol (hash-ref b 'strength (code:binding-strength "required"))))))
     ;; the binding's description and extensions (additional bindings) follow as carets
     (when (hash? b)
       (for ([prop (in-list (value->carets "^binding" (hash-remove (hash-remove b 'valueSet) 'strength)))])
