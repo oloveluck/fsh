@@ -47,7 +47,7 @@ jobs:
       # tokenizer held to the published token rules, the parser to the published grammar.
       - name: The tokenizer and the parser, held to the published rules and to ANTLR
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/antlr.jar" https://repo1.maven.org/maven2/org/antlr/antlr4/4.13.2/antlr4-4.13.2-complete.jar
+          curl -fsSL --retry 6 --retry-delay 20 --retry-all-errors -o "$RUNNER_TEMP/antlr.jar" https://repo1.maven.org/maven2/org/antlr/antlr4/4.13.2/antlr4-4.13.2-complete.jar
           echo "eae2dfa119a64327444672aff63e9ec35a20180dc5b8090b7a6ab85125df4d76  $RUNNER_TEMP/antlr.jar" | sha256sum -c -
           raco test parser/lexer.rkt parser/descent.rkt tests/lexer-test.rkt tests/descent-test.rkt
           FSH_ANTLR="$RUNNER_TEMP/antlr.jar" raco test tests/antlr-test.rkt
