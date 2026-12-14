@@ -17,6 +17,7 @@
 ;;;   never exits; everything is a fhir/diagnostic (lang 'fsh, phase 'compile | 'validate | 'server)
 
 (require (only-in fhir/core/r5/codes code:issue-severity)
+         (only-in fhir/core/r4/codes code:conformance-expectation)
          racket/contract racket/list racket/string racket/file racket/path
          "context-hint.rkt"
          (only-in fhir/diagnostic diagnostic diagnostic-severity loc-source loc-line loc-column attached-loc)
@@ -316,7 +317,7 @@
   (define diags
     (for/list ([g (in-list (ig-server-gaps (make-ig-server store tgz #:capability capability)))])
       (define parts (gap->list g))           ; type what name expectation reason
-      (diagnostic 'fsh 'server (if (equal? (list-ref parts 3) "SHALL") 'error 'warning)
+      (diagnostic 'fsh 'server (if (equal? (list-ref parts 3) (code:conformance-expectation "SHALL")) 'error 'warning)
                   (format "~a: ~a ~a ~a not met: ~a" capability (list-ref parts 3) (list-ref parts 0)
                           (list-ref parts 2) (list-ref parts 4))
                   cs-loc)))

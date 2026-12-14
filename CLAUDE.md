@@ -1372,3 +1372,5 @@ Here: the lint's filter operators are `codes:filter-operator` and SUSHI's spelli
 standards status a TU/N/D flag states and an Extension's `can-bind` characteristic are R4 sets of
 the core and extensions packages. The IG Publisher's `ig-parameter` extension stays text: its
 package (hl7.fhir.uv.tools) is not vendored.
+`check.rkt` names a server statement's SHALL by `code:conformance-expectation` (2026-12-14: the set
+joined the generated core R4 catalogue, and fsh's spec-driven test then flagged the literal).
