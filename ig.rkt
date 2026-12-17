@@ -20,6 +20,7 @@
 
 (require (only-in fhir/core/r5/codes code:contact-point-system code:publication-status codes:publication-status)
          (only-in fhir/core/r4/extensions ext:cqf-expansionParameters)
+         (prefix-in r4: (only-in fhir/core/r4/codes codes:guide-parameter-code))
          (only-in fhir/kernel/extension-definition extension-definition-url)
          (only-in fhir/kernel/code-set code-set-codes)
          racket/contract racket/list racket/string racket/match racket/set
@@ -170,9 +171,7 @@
 ;; ---- definition.parameter ----------------------------------------------------------------------
 ;; R4 binds `definition.parameter.code` to ten codes; any other is the tools' ig-parameter extension
 ;; on `definition`. R5's code is a Coding of the tools' code system.
-(define r4-parameter-codes
-  '("apply" "path-resource" "path-pages" "path-tx-cache" "expansion-parameter" "rule-broken-links"
-    "generate-xml" "generate-json" "generate-turtle" "html-template"))
+(define r4-parameter-codes (code-set-codes r4:codes:guide-parameter-code))
 (define ig-parameter-extension "http://hl7.org/fhir/tools/StructureDefinition/ig-parameter")
 (define ig-parameter-system "http://hl7.org/fhir/tools/CodeSystem/ig-parameters")
 ;; parameters : ig-config -> (listof (cons code value))
