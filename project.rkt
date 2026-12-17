@@ -47,10 +47,24 @@
 ;; maps: (listof (cons path-string fml-map)) — the project's maps, parsed (fml's AST)
 (struct project (config fhir-version files texts located artifacts diagnostics missing sd-packages maps) #:transparent)
 
-;; map-files : path -> (listof path)   every .map / .fml under a directory
+;; map-files : path -> (listof path)   every .map / .fml under a directory that is a map of the
+;; mapping language. `.map` is also a JavaScript source map's extension, and a guide's folder holds
+;; them (the official IG Publisher's output/ and template/ carry jquery's): such a file is a JSON
+;; object, and no FHIR map begins with `{`.
 (define (map-files src)
-  (cond [(directory-exists? src) (source-files src #rx"[.](map|fml)$")]
+  (cond [(directory-exists? src)
+         (filter (lambda (f) (not (json-object-file? f))) (source-files src #rx"[.](map|fml)$"))]
         [else '()]))
+
+;; json-object-file? : path -> boolean   the file's first character that is not white space is `{`
+(define (json-object-file? f)
+  (call-with-input-file f
+    (lambda (in)
+      (let loop ()
+        (define c (read-char in))
+        (cond [(eof-object? c) #f]
+              [(char-whitespace? c) (loop)]
+              [else (char=? c #\{)])))))
 
 ;; source-files : dir regexp -> (listof path)   the files under a directory whose names match, by
 ;; name. Not a file or folder whose name starts with a dot: an editor's lock file beside the one
@@ -319,6 +333,10 @@
   (call-with-output-file (build-path ed ".cache" "old.fsh") (λ (o) (void (write-string "Profile: Old\nParent: Nope\n" o))))
   (call-with-output-file (build-path ed ".#m.map") (λ (o) (void (write-string "x" o))))
   (check-equal? (map (λ (f) (path->string (file-name-from-path f))) (fsh-files ed)) '("bp.fsh"))
+  (check-equal? (map-files ed) '())
+  ;; a JavaScript source map (the official IG Publisher's output holds jquery's) is no map
+  (call-with-output-file (build-path ed "jquery.min.map")
+    (λ (o) (void (write-string "{\"version\":3,\"sources\":[\"jquery.js\"]}" o))))
   (check-equal? (map-files ed) '())
   (check-equal? (project-diagnostics (compile-project ed #:fhir-version "4.0.1")) '())
   (delete-directory/files ed))
