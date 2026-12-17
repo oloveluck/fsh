@@ -187,11 +187,21 @@
   (define (n v) (cond [(eq? v 'absent) 0] [(list? v) (length v)] [else 1]))
   (match (regexp-match #px"^(.*)\\[x\\]$" step)
     [(list _ stem)
-     (for/sum ([(k v) (in-hash parent)])
-       (define ks (symbol->string k))
-       (if (and (> (string-length ks) (string-length stem)) (string-prefix? ks stem)
-                (char-upper-case? (string-ref ks (string-length stem))))
-           (n v) 0))]
+     ;; each member once: `valueX`, or its `_valueX` alone (a value given by its extensions, as a
+     ;; data-absent-reason is: IPS's procedure-missing-performed), the larger of the two
+     (define (member? ks)
+       (and (> (string-length ks) (string-length stem)) (string-prefix? ks stem)
+            (char-upper-case? (string-ref ks (string-length stem)))))
+     (define members
+       (remove-duplicates
+        (for*/list ([k (in-hash-keys parent)]
+                    [ks (in-value (let ([s (symbol->string k)])
+                                    (if (string-prefix? s "_") (substring s 1) s)))]
+                    #:when (member? ks))
+          ks)))
+     (for/sum ([m (in-list members)])
+       (max (n (hash-ref parent (string->symbol m) 'absent))
+            (n (hash-ref parent (string->symbol (string-append "_" m)) 'absent))))]
     [_ (max (n (hash-ref parent (string->symbol step) 'absent))
             (n (hash-ref parent (string->symbol (string-append "_" step)) 'absent)))]))
 ;; parents-at : jsexpr steps -> (listof object)   every object at a path
@@ -1038,6 +1048,13 @@
 
 (module+ test
   (require rackunit (only-in fhir/r5/schemas))
+  ;; count-in: a choice member given by its extensions alone is there (SUSHI: IPS's
+  ;; procedure-missing-performed), once however it is written
+  (check-equal? (count-in (hasheq '_performedDateTime (hasheq 'extension '())) "performed[x]") 1)
+  (check-equal? (count-in (hasheq 'performedDateTime "2020" '_performedDateTime (hasheq 'id "a"))
+                          "performed[x]") 1)
+  (check-equal? (count-in (hasheq 'performedDateTime "2020" 'performedPeriod (hasheq)) "performed[x]") 2)
+  (check-equal? (count-in (hasheq 'status "done") "performed[x]") 0)
   ;; coerce: what an assigned FSH value becomes in the element's JSON
   (check-equal? (coerce (fsh-code "http://loinc.org#8480-6" "Systolic") (vector 'type 'Coding))
                 (hasheq 'system "http://loinc.org" 'code "8480-6" 'display "Systolic"))
