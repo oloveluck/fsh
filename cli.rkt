@@ -25,7 +25,9 @@
          (only-in fsh/project compile-project pack-project! fsh-files project-missing project-diagnostics project-texts
                   project-artifacts project-config project-files project-file-names)
          (only-in fsh/ig-config ig-config-id ig-config-version read-ig-config ig-config-canonical)
-         (only-in fsh/project find-config)
+         (only-in fsh/project find-config project-located project-fhir-version)
+         (only-in fsh/ig implementation-guide instance-labels)
+         (only-in fsh/predefined predefined-resources)
          (only-in fsh/decompile fhir->fsh)
          (only-in fsh/types ensure-types!)
          (only-in fhir/release release-of release-version fhir-version-list)
@@ -77,7 +79,27 @@
       (call-with-output-file (build-path outdir name) #:exists 'replace
         (lambda (o) (write-fhir-json a o #:indent 2) (newline o)))
       (printf "  ~a\n" name))
-    (printf "fsh: wrote ~a artifact(s) to ~a\n" (length artifacts) outdir)))
+    ;; with a sushi-config.yaml, the guide itself, as SUSHI writes it beside the resources: what the
+    ;; FSH and the guide's predefined resources define, its pages and groups
+    (define ig (guide-resource p src artifacts))
+    (when ig
+      (define name (format "ImplementationGuide-~a.json" (hash-ref ig 'id)))
+      (call-with-output-file (build-path outdir name) #:exists 'replace
+        (lambda (o) (write-fhir-json ig o #:indent 2) (newline o)))
+      (printf "  ~a\n" name))
+    (printf "fsh: wrote ~a artifact(s) to ~a\n" (+ (length artifacts) (if ig 1 0)) outdir)))
+
+;; guide-resource : project source artifacts -> ImplementationGuide | #f   the guide the project's
+;; sushi-config.yaml states, listing what the project defines (none without one)
+(define (guide-resource p src artifacts)
+  (define cfg (project-config p))
+  (define f (find-config src))
+  (and cfg f
+       (let ([root (path-only f)])
+         (implementation-guide cfg (append artifacts (map cdr (predefined-resources root cfg)))
+                               #:fhir-version (project-fhir-version p)
+                               #:labels (instance-labels (map car (project-located p)))
+                               #:root root))))
 
 ;; decompile-files : (listof path-string) -> void   print one FSH document for the given FHIR JSON files
 ;; The decompiler reads element types from the registered types, so the resources are read by ONE

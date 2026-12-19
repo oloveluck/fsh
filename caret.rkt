@@ -63,13 +63,25 @@
 ;; the schema-following setter
 (define (set-typed js type steps value counters coerce prefix)
   (define s (car steps)) (define more (cdr steps))
-  (define key (step-key s))
+  (define named (step-key s))
+  ;; an extension or id of a PRIMITIVE element is its `_name` sibling's (FHIR JSON):
+  ;; `^type[0].targetProfile[1].extension[$typeMS].valueBoolean` writes `_targetProfile[1]`, and
+  ;; the canonical stays where it was (it was replaced by the extension's object)
+  (define-values (named-kind named-ftype)
+    (if (memq named '(extension modifierExtension id)) (values #f #f) (field-info type named)))
+  (define primitive-sibling?
+    (and named-ftype (eq? (ftype-tag named-ftype) 'prim) (pair? more)
+         (memq (step-key (car more)) '(extension id))))
+  (define key (if primitive-sibling? (string->symbol (string-append "_" (symbol->string named))) named))
   ;; the inherited framework fields are not in a type's own field specs: their shapes are fixed
   (define-values (kind ftype)
-    (case key
-      [(extension modifierExtension) (values 'list (vector 'type 'Extension))]
-      [(id) (values 'optional (vector 'prim "string"))]
-      [else (field-info type key)]))
+    (cond
+      [primitive-sibling? (values named-kind (vector 'type 'Element))]
+      [else
+       (case key
+         [(extension modifierExtension) (values 'list (vector 'type 'Extension))]
+         [(id) (values 'optional (vector 'prim "string"))]
+         [else (values named-kind named-ftype)])]))
   (define next-type (and (eq? (ftype-tag ftype) 'type) (ftype-type-name ftype)))
   (define path-key (string-append prefix "." (symbol->string key)))
   (define (leaf-or-recur child)
@@ -168,4 +180,14 @@
   (check-equal? (length (hash-ref ed 'extension)) 2)                                ; two obligations
   (check-equal? (hash-ref (car (hash-ref ed 'extension)) 'url) "http://x/obl")
   (check-equal? (map (lambda (e) (hash-ref e 'url)) (hash-ref (car (hash-ref ed 'extension)) 'extension))
-                '("code" "actor")))
+                '("code" "actor"))
+  ;; an extension on a primitive in a list goes on its `_` sibling, at the same place; the value stays
+  (define tp (for/fold ([h (hasheq 'type (list (hasheq 'code "Reference" 'targetProfile (list "http://a" "http://b"))))])
+                       ([cp (in-list '("^type[0].targetProfile[1].extension[http://x/ms].valueBoolean"))])
+               (caret-set h cp #t #:type 'ElementDefinition #:counters (make-hash))))
+  (check-equal? (hash-ref (car (hash-ref tp 'type)) 'targetProfile) '("http://a" "http://b"))
+  (check-equal? (hash-ref (car (hash-ref tp 'type)) '_targetProfile)
+                (list 'null (hasheq 'extension (list (hasheq 'url "http://x/ms" 'valueBoolean #t)))))
+  ;; on a single primitive: `_name` is an object
+  (define one (caret-set (hasheq) "^short.extension[http://x/t].valueString" "s" #:type 'ElementDefinition #:counters (make-hash)))
+  (check-equal? (hash-ref one '_short) (hasheq 'extension (list (hasheq 'url "http://x/t" 'valueString "s")))))

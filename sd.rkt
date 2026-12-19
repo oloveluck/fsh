@@ -43,6 +43,7 @@
   [context-extension-url (-> string? (or/c string? #f))]
   ;; the base type's own element at a plain path, or #f
   [base-element-of (-> string? any/c (or/c hash? #f))]
+  [fhir-type-code (-> hash? (or/c string? #f))]
   ;; the names a Parent, InstanceOf or type may be: for suggestions
   [parent-candidates (-> (listof string?))]
   ;; an Invariant -> the constraint source compile-profile reads

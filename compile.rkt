@@ -321,7 +321,7 @@
 ;; element-type-codes : base-type path -> (listof string) | #f   the type codes of the base's element
 (define (element-type-codes base path)
   (define el (base-element-of base path))
-  (and (hash? el) (for/list ([t (in-list (hash-ref el 'type '()))]) (hash-ref t 'code #f))))
+  (and (hash? el) (for/list ([t (in-list (hash-ref el 'type '()))]) (and (hash? t) (fhir-type-code t)))))
 ;; extension-value-checks! : entity rules -> void   an extension has a value or extensions, not
 ;; both (FHIR's ext-1; SUSHI: "Extension on X cannot have both a value and sub-extensions"). SUSHI's
 ;; walk, rule by rule in order: at each step of a rule's path that is on an extension (the first

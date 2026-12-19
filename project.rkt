@@ -15,6 +15,7 @@
 
 (require racket/contract racket/list racket/file racket/path racket/match racket/string
          (only-in fhir/sd/sd-index current-sd-packages)
+         (only-in "predefined.rkt" predefined-package)
          (only-in fhir/spec-package spec-package-path)
          (only-in "types.rkt" types-module core-package)
          (only-in fhir/diagnostic diagnostic loc loc-source loc-line diagnostic-loc diagnostic-message diagnostic-severity)
@@ -128,7 +129,10 @@
       ;; after the declared dependencies, the packages SUSHI loads implicitly (extensions,
       ;; terminology) when a copy is at hand, then core
       ;; #:packages — packages the caller puts in context (a workspace's), after the declared ones
-      (append dep-packages extra-packages (implicit-packages fhir-version) (if core (list core) '()))))
+      ;; the guide's predefined resources (input/resources and its kin: SUSHI reads them), first
+      (define predefined (and cfg (predefined-package (path-only (find-config src)) cfg)))
+      (append (if predefined (list predefined) '())
+              dep-packages extra-packages (implicit-packages fhir-version) (if core (list core) '()))))
   (dynamic-require (types-module fhir-version) #f)
   (define (given-with rx) (filter (lambda (f) (regexp-match? rx (path->string f))) (map (lambda (f) (if (path? f) f (string->path f))) given)))
   (define files (if given (given-with #rx"[.]fsh$") (fsh-files src)))

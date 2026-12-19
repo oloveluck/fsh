@@ -5,7 +5,9 @@
 ;;;
 ;;; The syntax is SUSHI's (https://fshschool.org/docs/sushi/configuration/): no new one. What the
 ;;; file gives is read as SUSHI reads it; what the project's other files define is listed under
-;;; `definition.resource`. Pages, menus and templates are the IG Publisher's and are not written.
+;;; `definition.resource`. Pages are listed as SUSHI lists them (`#:root`: the guide's directory):
+;;; the file's `pages`, else the page files of input/pagecontent; groups are the file's `groups`.
+;;; Menus and templates are the IG Publisher's and are not written.
 ;;;
 ;;; An ImplementationGuide here is a jsexpr with, when the file gives them:
 ;;;   id url version name title status experimental date publisher contact description jurisdiction
@@ -19,6 +21,7 @@
 ;;; the id when the file gives none (FHIR requires both).
 
 (require (only-in fhir/core/r5/codes code:contact-point-system code:publication-status codes:publication-status)
+         (only-in fhir/core/r4/codes code:guide-page-generation)
          (only-in fhir/core/r4/extensions ext:cqf-expansionParameters)
          (prefix-in r4: (only-in fhir/core/r4/codes codes:guide-parameter-code))
          (only-in fhir/kernel/extension-definition extension-definition-url)
@@ -36,7 +39,8 @@
   ;; implementation-guide : ig-config resources -> jsexpr   `#:fhir-version` and `#:canonical` are
   ;; used where the file gives none
   [implementation-guide (->* (ig-config? (listof hash?))
-                             (#:fhir-version (or/c string? #f) #:canonical (or/c string? #f) #:labels (hash/c string? list?))
+                             (#:fhir-version (or/c string? #f) #:canonical (or/c string? #f) #:labels (hash/c string? list?)
+                              #:root (or/c path-string? #f))
                              hash?)]
   ;; implementation-guide->config-text : ImplementationGuide -> string   the sushi-config.yaml that
   ;; states the guide (the compiler's inverse: compiling the text gives the guide's header,
@@ -182,12 +186,14 @@
 
 ;; definition : ig-config resource-elements r5? -> jsexpr | #f   R4 requires a resource in a
 ;; definition: a guide that lists none has no definition yet
-(define (definition c elements r5?)
+(define (definition c elements r5? [page #f] [groups '()])
   (define-values (bound unbound)
     (partition (lambda (p) (or r5? (member (car p) r4-parameter-codes))) (parameters c)))
   (and (or (pair? elements) (and r5? (pair? bound)))
        (drop-absent
-        (hasheq 'extension (for/list ([p (in-list unbound)])
+        (hasheq 'grouping (for/list ([g (in-list groups)]) (drop-absent (hasheq 'id (group-id g) 'name (group-name g) 'description (group-description g))))
+                'page page
+                'extension (for/list ([p (in-list unbound)])
                              (hasheq 'url ig-parameter-extension
                                      'extension (list (hasheq 'url "code" 'valueString (car p))
                                                       (hasheq 'url "value" 'valueString (cdr p)))))
@@ -195,6 +201,129 @@
                 'parameter (for/list ([p (in-list bound)])
                              (hasheq 'code (if r5? (hasheq 'system ig-parameter-system 'code (car p)) (car p))
                                      'value (cdr p)))))))
+
+;; ---- definition.page ---------------------------------------------------------------------------
+;; A guide's pages, as SUSHI lists them: under a root page `toc.html` ("Table of Contents", made by
+;; the IG Publisher), the file's `pages` (each key a page file; `title`, `extension` and
+;; `modifierExtension` beside the pages under it), else the page files of input/pagecontent,
+;; input/pages and input/resource-docs (`index` first, then by a numeric `N_` prefix, then by name;
+;; a resource's own intro and notes are no pages). A page's title is the one given, else its name in
+;; title case. A Markdown page is made from markdown, any other from html.
+
+(define page-file-rx #px"[.](md|xml|html)$")
+;; small words title case leaves in lower case but first (title-case, which SUSHI uses)
+(define small-words '("a" "an" "and" "as" "at" "but" "by" "en" "for" "if" "in" "nor" "of" "on" "or" "per" "the" "to" "v" "v." "via" "vs" "vs."))
+
+;; title-cased : string -> string   `Data-Types-Defined-in-this-Guide` -> "Data Types Defined in This Guide"
+(define (title-cased name)
+  (define words (filter (lambda (w) (not (string=? w ""))) (regexp-split #rx"[-_ ]+" name)))
+  (string-join
+   (for/list ([w (in-list words)] [i (in-naturals)])
+     (if (and (> i 0) (member (string-downcase w) small-words))
+         (string-downcase w)
+         (string-append (string-upcase (substring w 0 1)) (substring w 1))))
+   " "))
+
+;; yaml->json : YamlValue -> jsexpr   an extension as the file writes it: a value key of a number or
+;; boolean type read as one (the file's scalars are text)
+(define (yaml->json v [key #f])
+  (match v
+    [(ymap es) (for/hasheq ([e (in-list es)]) (values (string->symbol (car e)) (yaml->json (cdr e) (car e))))]
+    [(? list? l) (for/list ([x (in-list l)]) (yaml->json x key))]
+    [(? string? x)
+     (cond [(and key (member key '("valueInteger" "valuePositiveInt" "valueUnsignedInt" "valueDecimal")) (string->number x))
+            => values]
+           [(and key (equal? key "valueBoolean")) (equal? x "true")]
+           [else x])]
+    [x x]))
+
+;; page-element : file title generation children extras r5? -> jsexpr
+(define (page-element file title generation children extras r5?)
+  (define html (regexp-replace page-file-rx file ".html"))
+  (drop-absent
+   (for/fold ([h (if r5?
+                     (hasheq 'sourceUrl file 'name html 'title title 'generation generation 'page children)
+                     (hasheq 'nameUrl html 'title title 'generation generation 'page children))])
+             ([x (in-list extras)])
+     (hash-set h (car x) (cdr x)))))
+
+;; page-title : file -> string   a page's title when none is given: `index` is "Home"
+(define (page-title file)
+  (define name (regexp-replace page-file-rx file ""))
+  (if (equal? name "index") "Home" (title-cased name)))
+
+;; generation-of : file -> code
+(define (generation-of file)
+  (if (regexp-match? #rx"[.]md$" file) (code:guide-page-generation "markdown") (code:guide-page-generation "html")))
+
+;; configured-pages : ymap r5? -> (listof jsexpr)   the file's `pages`, nested
+(define (configured-pages m r5?)
+  (for/list ([e (in-list (match m [(ymap es) es] [_ '()]))]
+             #:when (regexp-match? page-file-rx (car e)))
+    (define v (cdr e))
+    (define file (car e))
+    (page-element file
+                  (or (str (yref v "title")) (page-title (regexp-replace #px"^[0-9]+_" file "")))
+                  (or (str (yref v "generation")) (generation-of file))
+                  (configured-pages v r5?)
+                  (for*/list ([k (in-list '("extension" "modifierExtension"))]
+                              [x (in-value (yref v k))] #:when x)
+                    (cons (string->symbol k) (yaml->json x)))
+                  r5?)))
+
+;; found-pages : root r5? -> (listof jsexpr)   the page files of the guide's page folders
+(define (found-pages root r5?)
+  (define files
+    (for*/list ([d (in-list '("pagecontent" "pages" "resource-docs"))]
+                [dir (in-value (build-path root "input" d))] #:when (directory-exists? dir)
+                [f (in-list (directory-list dir))]
+                [n (in-value (path->string f))]
+                #:when (and (file-exists? (build-path dir f)) (regexp-match? page-file-rx n)
+                            (not (regexp-match? #px"-(intro|notes|search|summary)[.][a-z]+$" n))))
+      n))
+  (define (key n)
+    (define m (regexp-match #px"^([0-9]+)_(.*)$" n))
+    (list (if (regexp-match? #px"^(?:[0-9]+_)?index[.]" n) 0 1)
+          (if m (string->number (cadr m)) +inf.0)
+          (string-downcase (if m (caddr m) n))))
+  (for/list ([n (in-list (sort (remove-duplicates files)
+                               (lambda (a b)
+                                 (let loop ([x (key a)] [y (key b)])
+                                   (cond [(null? x) #f]
+                                         [(equal? (car x) (car y)) (loop (cdr x) (cdr y))]
+                                         [(string? (car x)) (string<? (car x) (car y))]
+                                         [else (< (car x) (car y))])))))])
+    (define bare (regexp-replace #px"^[0-9]+_" n ""))
+    (page-element bare (page-title bare) (generation-of n) '() '() r5?)))
+
+;; guide-pages : ig-config root r5? -> jsexpr   the root page and the guide's under it
+(define (guide-pages c root r5?)
+  (define m (yref (ig-config-yaml c) "pages"))
+  (define children (if (ymap? m) (configured-pages m r5?) (found-pages root r5?)))
+  (page-element "toc.html" "Table of Contents" (code:guide-page-generation "html") children '() r5?))
+
+;; ---- definition.grouping ------------------------------------------------------------------------
+;; A Group is (group id name description members): the file's `groups`, each member a resource as
+;; the file names it (`Type/id`, an id or a name).
+(struct group (id name description members))
+
+;; config-groups : ig-config -> (listof Group)
+(define (config-groups c)
+  (match (yref (ig-config-yaml c) "groups")
+    [(ymap es) (for/list ([e (in-list es)])
+                 (group (car e) (or (str (yref (cdr e) "name")) (car e)) (str (yref (cdr e) "description"))
+                        (strings (yref (cdr e) "resources"))))]
+    [_ '()]))
+
+;; grouped-elements : elements groups resources -> elements   each listed resource's groupingId
+(define (grouped-elements elements groups resources)
+  (define (names-of ref)
+    (define r (findf (lambda (r) (equal? (format "~a/~a" (hash-ref r 'resourceType #f) (hash-ref r 'id #f)) ref)) resources))
+    (filter string? (list ref (and r (hash-ref r 'id #f)) (and r (hash-ref r 'name #f)))))
+  (for/list ([e (in-list elements)])
+    (define ref (hash-ref (hash-ref e 'reference) 'reference))
+    (define g (for/first ([g (in-list groups)] #:when (for/or ([n (in-list (names-of ref))]) (member n (group-members g)))) g))
+    (if g (hash-set e 'groupingId (group-id g)) e)))
 
 ;; ---- the guide ---------------------------------------------------------------------------------
 ;; expansion-parameters : ig-config resources -> Parameters | #f   the guide's pinned versions: the
@@ -204,7 +333,8 @@
   (define id (ig-config-expansion-parameters c))
   (and id (findf (lambda (r) (and (equal? (hash-ref r 'resourceType #f) "Parameters") (equal? (hash-ref r 'id #f) id))) resources)))
 
-(define (implementation-guide c resources #:fhir-version [fhir-version* #f] #:canonical [canonical* #f] #:labels [labels (hash)])
+(define (implementation-guide c resources #:fhir-version [fhir-version* #f] #:canonical [canonical* #f] #:labels [labels (hash)]
+                              #:root [root #f])
   (define y (ig-config-yaml c))
   ;; the pins travel with the guide: contained, and named by CRMI's extension (CRMIImplementationGuide)
   (define pins (expansion-parameters c resources))
@@ -238,7 +368,9 @@
            'fhirVersion versions
            'dependsOn (map depends-on-element (ig-config-depends-on c))
            'global (for/list ([g (in-list (ig-config-globals c))]) (hasheq 'type (car g) 'profile (cdr g)))
-           'definition (definition c (resource-elements resources labels r5?) r5?))))
+           'definition (let ([groups (config-groups c)])
+                         (definition c (grouped-elements (resource-elements resources labels r5?) groups resources)
+                                     r5? (and root (guide-pages c root r5?)) groups)))))
 
 ;; ---- back to the file ---------------------------------------------------------------------------
 ;; A stored ImplementationGuide is handed back as the text that states it, to edit: SUSHI's keys in
@@ -435,7 +567,37 @@
         p))]))
 
 (module+ test
-  (require rackunit (only-in fhir/diagnostic diagnostic-message diagnostic-severity diagnostic-loc loc-line loc-column))
+  (require rackunit racket/file (only-in fhir/diagnostic diagnostic-message diagnostic-severity diagnostic-loc loc-line loc-column))
+  ;; pages, as SUSHI lists them (held to SUSHI 3's own on IPS 2.0.1, whose pages it finds, and on Da
+  ;; Vinci CRD, whose file lists them): from the page folders, `index` first and titled Home, a
+  ;; numbered page by its number, the rest by name in any case, a resource's intro and notes left out
+  (define (page-tree p) (cons (list (hash-ref p 'nameUrl) (hash-ref p 'title) (hash-ref p 'generation))
+                              (map page-tree (hash-ref p 'page '()))))
+  (define root (make-temporary-directory))
+  (make-directory* (build-path root "input" "pagecontent"))
+  (for ([f '("zeta.md" "Alpha-and-the-Beta.md" "index.md" "2_second.md" "1_first.xml" "Patient-intro.md")])
+    (call-with-output-file (build-path root "input" "pagecontent" f) (lambda (o) (display "x" o))))
+  (define found (implementation-guide (parse-ig-config "id: x\ncanonical: http://x\n")
+                                      (list (hasheq 'resourceType "Patient" 'id "p")) #:root root))
+  (check-equal? (page-tree (hash-ref (hash-ref found 'definition) 'page))
+                '(("toc.html" "Table of Contents" "html")
+                  (("index.html" "Home" "markdown")) (("first.html" "First" "html")) (("second.html" "Second" "markdown"))
+                  (("Alpha-and-the-Beta.html" "Alpha and the Beta" "markdown")) (("zeta.html" "Zeta" "markdown"))))
+  ;; the file's pages, nested, with their extensions; its groups, and the resources they hold
+  (define listed
+    (implementation-guide
+     (parse-ig-config (string-append "id: x\ncanonical: http://x\npages:\n  index.md:\n    title: Start\n  a.md:\n"
+                                     "    extension:\n      - url: http://e\n        valueInteger: 4\n    b.html:\n      title: Inner\n"
+                                     "groups:\n  g1:\n    name: Group one\n    resources:\n      - Patient/p\n"))
+     (list (hasheq 'resourceType "Patient" 'id "p") (hasheq 'resourceType "Patient" 'id "q")) #:root root))
+  (define page (hash-ref (hash-ref listed 'definition) 'page))
+  (check-equal? (page-tree page)
+                '(("toc.html" "Table of Contents" "html") (("index.html" "Start" "markdown"))
+                  (("a.html" "A" "markdown") (("b.html" "Inner" "html")))))
+  (check-equal? (hash-ref (cadr (hash-ref page 'page)) 'extension) (list (hasheq 'url "http://e" 'valueInteger 4)))
+  (check-equal? (hash-ref (hash-ref listed 'definition) 'grouping) (list (hasheq 'id "g1" 'name "Group one")))
+  (check-equal? (map (lambda (r) (hash-ref r 'groupingId #f)) (hash-ref (hash-ref listed 'definition) 'resource)) '("g1" #f))
+  (delete-directory/files root)
   (define text
     (string-append "id: example.clinic\ncanonical: http://example.org/clinic\nname: ClinicGuide\ntitle: Clinic\n"
                    "status: draft\nversion: 0.2.0\nfhirVersion: 4.0.1\nlicense: CC0-1.0\n"

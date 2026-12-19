@@ -1374,3 +1374,25 @@ the core and extensions packages. The IG Publisher's `ig-parameter` extension st
 package (hl7.fhir.uv.tools) is not vendored.
 `check.rkt` names a server statement's SHALL by `code:conformance-expectation` (2026-12-14: the set
 joined the generated core R4 catalogue, and fsh's spec-driven test then flagged the literal).
+
+## A guide that is not only FSH: Da Vinci CRD (2026-12-19)
+Found compiling Da Vinci CRD 2.2.1 (HL7/davinci-crd) to build its site with fhir-site. Each has a
+test that fails without it.
+- **SUSHI's predefined resources** (`predefined.rkt`: `predefined-folders`, `predefined-resources`,
+  `predefined-package`). A guide keeps JSON resources beside its FSH (input/resources, capabilities,
+  extensions, models, operations, profiles, vocabulary, examples, and `path-resource` parameters);
+  SUSHI reads them so FSH can name them (`from NutrientCodes`). They are packed once per content as
+  a package in the temporary directory and put FIRST in the project's SD context (project.rkt). An
+  XML resource is not read (XML is out of scope).
+- **`* url only uri` on an Extension** (compile.rkt `element-type-codes` through sd.rkt's
+  `fhir-type-code`): `Extension.url` is a FHIRPath System.String whose
+  `structuredefinition-fhir-type` says uri; the code read was "http://hl7.org/fhirpath/System.String".
+- **An extension on a primitive in a caret path** (caret.rkt `set-typed`, `primitive-sibling?`):
+  `^type[0].targetProfile[1].extension[$typeMS].valueBoolean = true` writes `_targetProfile[1]`;
+  it replaced the canonical with an object.
+- **`raco fsh <dir>` writes the ImplementationGuide** (cli.rkt `guide-resource`; ig.rkt
+  `#:root`): with SUSHI's `page` tree — the config's `pages` (titles, generation, extensions,
+  nested), else the files of input/pagecontent, pages and resource-docs (index first as "Home", a
+  numeric prefix ordering, titles in SUSHI's title case), under a generated `toc.html` — and the
+  config's `groups` as `grouping` and each resource's `groupingId`. Held to SUSHI's IPS guide's
+  page tree (the same). `generation` is `code:guide-page-generation`.

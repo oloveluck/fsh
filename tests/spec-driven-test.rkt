@@ -48,6 +48,7 @@
           ("value" . "the name of the ig-parameter extension's value part")
           ("id" . "a key of sushi-config.yaml") ("url" . "a key of sushi-config.yaml")
           ("email" . "a key of sushi-config.yaml") ("status" . "a key of sushi-config.yaml")
-          ("date" . "a key of sushi-config.yaml") ("uri" . "a key of sushi-config.yaml (a dependency's)")))
+          ("date" . "a key of sushi-config.yaml") ("uri" . "a key of sushi-config.yaml (a dependency's)")
+          ("extension" . "a key of a page in sushi-config.yaml") ("in" . "a small word title case leaves in lower case")))
   (held "lint.rkt"
         '(("example" . "an FSH Usage word: #example") ("D" . "an FSH flag: D, draft"))))
