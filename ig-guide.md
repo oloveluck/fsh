@@ -21,7 +21,7 @@ name: ClinicGuide                        # letters and digits; made from the id 
 title: Clinic Guide
 status: draft                            # draft | active | retired; draft when left out
 version: 0.1.0                           # every artifact has a version
-fhirVersion: 4.0.1                       # 4.0.1 or 5.0.0
+fhirVersion: 4.0.1                       # 4.0.1, 5.0.0 or 6.0.0-ballot4
 license: CC0-1.0
 publisher:
   name: Example Clinic
@@ -46,7 +46,7 @@ What each part becomes:
 `workspace.yaml` keeps what is not the guide's: where the data is (`data`), `audit`, CQL
 `parameters`, `allowRemoteWrites`, `models`. When both files state the canonical or the FHIR
 version, the guide's is used and the difference is a warning. Without a `sushi-config.yaml`, a
-workspace works as before, from `workspace.yaml` alone.
+workspace works from `workspace.yaml` alone.
 
 ## A worked example
 
@@ -231,8 +231,9 @@ version it names, else the pinned one, else the one in force.
 - **Workspace** (fhir-mcp): `write path=sushi-config.yaml text=@sushi-config.yaml` (problems in the
   answer), `check`, `run path=sushi-config.yaml`, `describe ref=<the guide's url>`.
 - **Command line**: `raco fsh check <dir>` compiles the FSH of a project with its
-  `sushi-config.yaml` (canonical, version, dependencies); `raco fsh <dir> --pack out.tgz` writes the
-  package the guide describes.
+  `sushi-config.yaml` (canonical, version, dependencies) but does not report mistakes in that file;
+  `raco fsh <dir>` writes the ImplementationGuide, its pages and groups included, beside the other
+  resources; `raco fsh <dir> --pack out.tgz` writes the package the guide describes.
 - **Racket**: `(require fsh/ig fsh/ig-config)`, then
   `(implementation-guide (parse-ig-config text) resources)` and `(ig-diagnostics text file)`.
 
@@ -246,7 +247,7 @@ Each is reported at its line in the file.
 | `an implementation guide has a `canonical`: the base of the urls it defines, …` | add `canonical:` |
 | `no `version`: every artifact has one (`version: 0.1.0`)` (a warning) | add `version:` |
 | `status `actve` is not draft, active, retired or unknown (did you mean `active`?)` | fix the status |
-| `package no.such.package 1.0.0 is not at hand: what it defines will not resolve …` (a warning) | put the package's `.tgz` where packages are found, or correct the id and version |
+| `package no.such.package 1.0.0 is not at hand: what it defines will not resolve …` (a warning) | get it (`raco fhir fetch <id> <version>`), or correct the id and version |
 | `global: nothing defines the profile <url> that every Observation is held to` | define the profile (an FSH `Profile:` with that url), or correct the url |
 | `workspace.yaml: canonical <a> differs from sushi-config.yaml's <b>, which is used` | remove `canonical` from workspace.yaml |
 | `StructureDefinition.description: minimum required = 1, but found 0 (add `Description: "…"` to its FSH)` (staging) | add the keyword; `title:` and `description:` in sushi-config.yaml for the guide itself |
@@ -256,5 +257,5 @@ Each is reported at its line in the file.
 | `… the guide here is ImplementationGuide/<id> (stored), version 0.1.0, which is active — hand it back as its file and raise `version` to draft the next (write path=sushi-config.yaml ref=…)` | make the call it gives, then raise `version` |
 | `path-expansion-params names Parameters/pins, which nothing in the workspace defines or the data holds …` (a warning) | write the Parameters (an FSH `Instance: pins`), or correct the name |
 
-Not written here: pages, menus and templates (the IG Publisher's website). Not staged with the
+The guide's website is built by `raco fhir-site` (or HL7's IG Publisher). Not staged with the
 guide yet: a capability app's statement and ViewDefinitions.

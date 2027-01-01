@@ -149,7 +149,7 @@
                   (define text (or (hash-ref overrides (path->string (simplify-path (path->complete-path f))) #f) (file->string f)))
                   (values (path->string f) (regexp-replace #px"^#lang[^\n]*" text ""))))
   (define-values (maps map-diags) (parse-maps mfiles))
-  (define structuremaps (let ([to-sm (and (pair? maps) (fml-entry 'map-structuremap))]) (if to-sm (map (lambda (p) (to-sm (cdr p))) maps) '())))
+  (define structuremaps (let ([to-sm (and (pair? maps) (fml-entry 'map-structuremap))]) (if to-sm (map (lambda (p) (with-map-id (to-sm (cdr p)))) maps) '())))
   ;; every file's entities that parse, with every parse error and import-level check (fsh/lint)
   (define-values (located parse-errors)
     (for/fold ([located '()] [errors '()] #:result (values located errors))
@@ -197,6 +197,12 @@
                         (diagnostic 'fsh 'compile 'error (format "~a: ~a" (car e) (exn-message (cdr e))) (hash-ref at (car e) #f)))
                       map-diags)
               missing sd-packages maps)]))
+
+;; with-map-id : StructureMap -> StructureMap   its id, where the map states none: its url's last step,
+;; so that the map is a file (and a resource of a package) of its own name
+(define (with-map-id sm)
+  (define step (cond [(regexp-match #px"([A-Za-z0-9.-]{1,64})$" (hash-ref sm 'url "")) => cadr] [else #f]))
+  (if (or (hash-ref sm 'id #f) (not step)) sm (hash-set sm 'id step)))
 
 ;; duplicate-id-diagnostics : located -> diagnostics   two definitions of one resource type with one id
 ;; (`Id: x`, or the name when there is none) would be one artifact, the later silently replacing the
@@ -308,6 +314,7 @@
     (check-equal? (project-diagnostics p2) '())
     (check-equal? (sort (map (λ (a) (hash-ref a 'resourceType)) (project-artifacts p2)) string<?) '("StructureDefinition" "StructureMap"))
     (check-equal? (length (project-maps p2)) 1)
+    (check-equal? (for/first ([a (in-list (project-artifacts p2))] #:when (equal? (hash-ref a 'resourceType) "StructureMap")) (hash-ref a 'id)) "copy")
     (call-with-output-file (build-path d2 "bad.map") (λ (o) (void (write-string "map oops\n" o))))
     (define p3 (compile-project d2 #:canonical "http://example.org"))
     (check-equal? (length (project-diagnostics p3)) 1)

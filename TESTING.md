@@ -103,9 +103,7 @@ broken reference to its own sections or `fsh/…` bindings.
 
 `tests/ig-harness.rkt` classifies every difference by kind, largest first, and the tests print the
 classes: what the published resource has and ours lacks or has otherwise (`missing`, `differs`), and
-what ours writes that the published one does not (`surplus`, `extra`). What is left: a quantity's
-`unit` (written here from the UCUM code when the rule gives no display; SUSHI writes none — about
-twenty examples across the guides); four Plan-Net profiles with an element SUSHI leaves out; an empty `^comment = ""` (two mCODE profiles); IPS's Bundle narratives; one mCODE
+what ours writes that the published one does not (`surplus`, `extra`). What is left: four Plan-Net profiles with an element SUSHI leaves out; an empty `^comment = ""` (two mCODE profiles); IPS's Bundle narratives; one mCODE
 example whose published JSON is not what its FSH says; and in Genomics Reporting the SUSHI 2 shape
 of a type-specific choice path, which SUSHI 3 and this compiler write as a type slice, and
 OperationDefinitions that changed after publication. `CLAUDE.md` lists them in full.

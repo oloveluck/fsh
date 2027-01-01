@@ -20,13 +20,14 @@
          (only-in fhir/core/r4/codes code:conformance-expectation)
          racket/contract racket/list racket/string racket/file racket/path
          "context-hint.rkt"
-         (only-in fhir/diagnostic diagnostic diagnostic-severity loc-source loc-line loc-column attached-loc)
+         (only-in fhir/diagnostic diagnostic diagnostic-severity diagnostic-loc loc-source loc-line loc-column attached-loc)
          (only-in fhir/sd/sd-index current-sd-packages)
          (only-in fhir/conformance/validate validate-issues issue-severity issue-path issue-msg)
          (only-in fhir/serialize/read-json strip-jnum)
          (only-in "pack.rkt" pack-package!)
          (only-in "ig-config.rkt" parse-ig-config)
-         (only-in "project.rkt" compile-project pack-project! project-artifacts project-diagnostics project-located
+         (only-in "ig.rkt" ig-diagnostics)
+         (only-in "project.rkt" find-config compile-project pack-project! project-artifacts project-diagnostics project-located
                   project-sd-packages project-config project-texts project-maps project-missing)
          (only-in "compile.rkt" rule-path-of instance-id required-element-diagnostic?)
          (only-in "parser/ast.rkt" fsh-instance? fsh-instance-name fsh-instance-metadata fsh-instance-rules
@@ -61,12 +62,28 @@
   (define-values (examples invalid validation-diags) (validate-examples p required))
   (define map-diags (check-maps p examples))
   (define server-diags (if capability (server-gaps p capability) '()))
-  (check-report (map (lambda (d) (with-context-hint d dir context)) (append compile-diags validation-diags map-diags server-diags))
-                (project-texts p)
+  (define guide-file (let ([f (find-config dir)]) (and f (shown-path f))))
+  (define guide-text (and guide-file (file->string guide-file)))
+  (check-report (append (if guide-text (guide-mistakes guide-text guide-file) '())
+                        (map (lambda (d) (with-context-hint d dir context)) (append compile-diags validation-diags map-diags server-diags)))
+                (if guide-text (hash-set (project-texts p) (path->string guide-file) guide-text) (project-texts p))
                 (length examples)
                 invalid
                 (project-artifacts p)
                 (project-missing p)))
+
+;; shown-path : path -> path   a file under the current directory by its path from there
+(define (shown-path f)
+  (define r (find-relative-path (simplify-path (path->complete-path (current-directory))) (simplify-path (path->complete-path f))))
+  (if (and (relative-path? r) (not (regexp-match? #rx"^[.][.]" (path->string r)))) r f))
+
+;; guide-mistakes : string path -> diagnostics   what sushi-config.yaml says wrongly, at its line. What it
+;; leaves out is not a mistake here (an error at the file's first line: no `id`, say): a folder may
+;; hold one only to give its canonical.
+(define (guide-mistakes text file)
+  (filter (lambda (d) (and (eq? (diagnostic-severity d) 'error)
+                           (let ([l (diagnostic-loc d)]) (not (equal? (list (loc-line l) (loc-column l)) '(1 1))))))
+          (ig-diagnostics text file)))
 
 ;; ---- the project's maps, against its structures ----------------------------------------------------
 ;; check-maps : project examples -> diagnostics   each map (fml/project, loaded on demand) checked in

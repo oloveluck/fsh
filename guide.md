@@ -94,8 +94,9 @@ fsh dir/ --pack out.tgz             # a FHIR NPM package (needs sushi-config.yam
 fsh --decompile resource.json       # FHIR -> FSH (GoFSH)
 ```
 A project's `sushi-config.yaml` (as SUSHI reads it) gives its `canonical`, `fhirVersion` and
-`dependencies`; the dependency packages come from fhir-spec or the package directories, so a
-`Parent` can be a dependency's profile (`USCorePatientProfile`). Without one, `--canonical` and
+`dependencies`, so a `Parent` can be a dependency's profile (`USCorePatientProfile`). US Core, IPS,
+mCODE and a few more packages come with the tools; `raco fhir fetch <package> [version]` gets any
+other. Without one, `--canonical` and
 `--fhir-version` set them. `--format json` (or `outcome`) puts the diagnostics on stdout.
 
 **As a module.** A file that starts with `#lang fsh` is a Racket module providing `compiled` (the

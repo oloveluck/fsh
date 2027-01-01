@@ -28,6 +28,7 @@ clinic/lab.fsh:8:3: fsh validate error: instance ann-hba1c: Observation.status: 
  8 | * status = #preliminary
    |   ^^^^^^
 fsh check: 1 example, 1 with errors; 1 error, 0 warnings
+  …
 ```
 
 ## Install

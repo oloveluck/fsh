@@ -13,7 +13,7 @@
 (require racket/contract racket/list racket/string racket/file racket/runtime-path
          fhir/lang/workspace
          (only-in fhir/lang/support entity-kind entity-name entity-id entity-line)
-         (only-in fhir/diagnostic diagnostic-loc diagnostic-message diagnostic-severity loc-source loc-line diagnostic->jsexpr)
+         (only-in fhir/diagnostic diagnostic-lang diagnostic-loc diagnostic-message diagnostic-severity loc-source loc-line diagnostic->jsexpr)
          (only-in "check.rkt" check-fsh-project check-report-diagnostics check-report-artifacts)
          (only-in "support/symbols.rkt" entities-of))
 
@@ -35,10 +35,15 @@
                      ;; the workspace's own files: not its data directory, nor the text export of its store
                      #:files (workspace-files ws)))
 
+;; own-diagnostics : check-report -> diagnostics   the FSH's: what is wrong with sushi-config.yaml is the
+;; implementation guide's language to say in a workspace (ig-workspace.rkt), or it would be said twice
+(define (own-diagnostics r)
+  (filter (lambda (d) (not (eq? (diagnostic-lang d) 'ig))) (check-report-diagnostics r)))
+
 (define (artifacts ws files)
   (cond [(null? files) (values '() '())]
         [else (define r (report ws))
-              (values (check-report-artifacts r) (check-report-diagnostics r))]))
+              (values (check-report-artifacts r) (own-diagnostics r))]))
 
 ;; the entities a text declares that compile to a resource, with each one's line span [from, to)
 (define (spans text path)
@@ -69,7 +74,7 @@
 (define (run ws path text opts)
   (unless path (error 'fsh "FSH runs as a file of the workspace: write it, then run its path"))
   (define r (report ws))
-  (define ds (check-report-diagnostics r))
+  (define ds (own-diagnostics r))
   (define rows
     (for*/list ([s (in-list (spans text path))]
                 [a (in-value (artifact-of (car s) (check-report-artifacts r)))] #:when a)
@@ -97,7 +102,7 @@
   (define e (car s))
   (hasheq 'entity (entity-name e) 'kind (entity-kind e) 'line (cadr s)
           'resource (or (artifact-of e (check-report-artifacts r)) 'null)
-          'problems (map diagnostic->jsexpr (problems-in (check-report-diagnostics r) path (cadr s) (caddr s)))))
+          'problems (map diagnostic->jsexpr (problems-in (own-diagnostics r) path (cadr s) (caddr s)))))
 
 (define workspace-support (ws-support "fsh" artifacts run explain))
 

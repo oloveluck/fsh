@@ -55,8 +55,8 @@ to its rules too (@secref["project"]).}
 @section[#:tag "first"]{A first example}
 
 @bold{1. Install} the tools as the @hyperlink["https://oloveluck.github.io/fhir/"]{family's front
-page} describes. The command is then @tt{fsh}. (With the
-packages installed from source, @tt{raco fsh} is the same command.)
+page} describes. The command is then @tt{fsh}. (With the packages installed in Racket,
+@tt{raco fsh} is the same command.)
 
 @bold{2. Write a profile and an example of it.} Make a folder, @tt{clinic/}, and in it a file
 @tt{lab.fsh}. The profile says what an HbA1c result (a blood test used to follow diabetes) must look
@@ -162,7 +162,6 @@ example as an ordinary FHIR record:
   },
   "valueQuantity": {
     "value": 7.2,
-    "unit": "%",
     "system": "http://unitsofmeasure.org",
     "code": "%"
   }
@@ -225,14 +224,15 @@ A profile starts from a parent and narrows it. The parent is a FHIR type (@tt{Pa
 A code is written @c{system#code}, with the system's address or an alias for it; a code whose
 system is already known from the field is just @c{#final}.
 
-A path the parent does not have is caught when the profile is compiled, with the name you probably
-meant:
+A path the parent does not have is an error, with the name you probably meant. Here is the last rule
+of the first example's profile with a letter missing:
 
 @verbatim|{
-$ fsh clinic/
-clinic/lab.fsh:10:3: fsh compile error: profile: HbA1cResult: `subjct` is not an element of Observation (did you mean `subject`?)
- 10 | * subjct 1..1
-    |   ^^^^^^
+$ fsh check clinic/
+clinic/lab.fsh:12:3: fsh compile error: profile: HbA1cResult: `valu` is not an element of Observation (did you mean `value`?)
+ 12 | * valu[x] only Quantity
+    |   ^^^^^^^
+…
 }|
 
 @subsection[#:tag "instances"]{Instances: examples of the data}
@@ -250,10 +250,11 @@ InstanceOf: HbA1cResult
 
 @itemlist[
 @item{@bold{What it is an instance of.} @tt{InstanceOf} names a profile or a plain FHIR type. With a
-profile, the record says so itself (in @tt{meta.profile}) and is checked against it. Fixed values the
-profile requires are filled in for you when you leave them out.}
+profile, the record says so itself (in @tt{meta.profile}) and is checked against it. When you leave out a required
+field whose value the profile fixes, the value is filled in for you.}
 @item{@bold{Values.} Text in double quotes, @c{"Lee"}; a date as text, @c{"1974-12-25"}; a code,
-@c{#final} or @c{$loinc#4548-4}; a number with a unit, @c{7.2 '%'} or @c{150 'mm[Hg]'}; a link to
+@c{#final} or @c{$loinc#4548-4}; a number with a unit, @c{7.2 '%'} or @c{150 'mm[Hg]'} (units are
+written in @italic{UCUM}, where mercury is @tt{mm[Hg]}); a link to
 another record, @c{Reference(Patient/ann)}.}
 @item{@bold{Lists.} A field that repeats is indexed: @tt{name[0].given}, @tt{name[1].given}.
 @tt{[+]} means "the next entry" and @tt{[=]} "the same entry as the line above", so you need not
@@ -264,12 +265,15 @@ the type it uses: @tt{valueQuantity}, @tt{valueString}, @tt{effectiveDateTime}.}
 record that is part of the guide itself (a search parameter, a server's capability statement), and
 @c{Usage: #inline} one that only exists inside another.}]
 
-A required field left out is reported at the instance's first line, since no rule wrote it:
+A required field left out is reported at the instance's first line, since no rule wrote it. Without
+the @tt{subject} line:
 
 @verbatim|{
+$ fsh check clinic/
 clinic/lab.fsh:14:1: fsh validate error: instance ann-hba1c: Observation.subject: minimum required = 1, but found 0 (no rule of ann-hba1c writes `subject`) (constrained by profile HbA1cResult at line 10)
  14 | Instance: ann-hba1c
     | ^^^^^^^^^
+…
 }|
 
 @subsection[#:tag "valuesets"]{Value sets and code systems: which codes are allowed}
@@ -305,24 +309,30 @@ binding's strength: @tt{required} (only these codes), @tt{extensible} (these, un
 A value set can also be defined by a rule over a large catalogue instead of a list:
 @c{* include codes from system http://snomed.info/sct where concept is-a #44054006}.
 
-FHIR's own required code sets are checked on every example. An Observation whose status is
-misspelt, @c{* status = #finl}, gets a message that lists what is allowed:
+@tt{check} holds every example to the required bindings, your own and FHIR's. Save the definitions
+above as @tt{codes/visit.fsh}, and beside them a visit by telephone, @tt{codes/phone.fsh}:
+
+@verbatim|{Instance: phone-visit
+InstanceOf: ClinicVisit
+* status = #planned
+* type = VisitKind#phone}|
 
 @verbatim|{
-codes/typo.fsh:3:3: fsh validate error: instance typo: Observation.status: code `finl` not in required value set http://hl7.org/fhir/ValueSet/observation-status (did you mean `final`?); it holds amended, cancelled, corrected, entered-in-error, final, preliminary, registered, unknown
- 3 | * status = #finl
-   |   ^^^^^^
+$ fsh check codes/
+codes/phone.fsh:4:3: fsh validate error: instance phone-visit: Encounter.type: code `phone` not in required value set http://example.org/ValueSet/in-person-visits; it holds walk-in, booked (constrained by profile ClinicVisit at codes/visit.fsh:18:3)
+ 4 | * type = VisitKind#phone
+   |   ^^^^
+…
 }|
 
-A binding your own profile adds is written into the profile, but @tt{check} does not yet test an
-example's code against it (@secref["limits"]).
+@secref["limits"] says which bindings cannot be checked.
 
 @subsection[#:tag "invariants"]{Invariants: a rule as a test}
 
 Some rules are not about one field: "a heart rate is between 20 and 250". An @italic{invariant}
 states such a rule twice, in words for people and as a
 @hyperlink["https://oloveluck.github.io/fhirpath/"]{FHIRPath} expression for the computer. A profile
-adopts it with @tt{obeys}.
+adopts it with @tt{obeys}. This is @tt{heart/hr.fsh}:
 
 @verbatim|{Profile: HeartRate
 Parent: Observation
@@ -358,7 +368,7 @@ The message gives the invariant's own words, then what it found, at the line tha
 A blood pressure is one record with two measurements in a list, systolic and diastolic. To make
 rules about "the systolic entry" you first have to say how to recognise it. That is
 @italic{slicing}: the list is cut into named slices, told apart by some field, here each entry's
-code.
+code. This is @tt{bp/bp.fsh}:
 
 @verbatim|{Alias: $loinc = http://loinc.org
 
@@ -481,7 +491,7 @@ fhirVersion: 4.0.1}|
       (list @tt{dependencies} "the published guides the project builds on, each with its version")
       (list @elem{@tt{license}, @tt{description}, @tt{publisher}} "carried into the package"))]
 
-With this file in @tt{clinic/}, the profile of the first example is compiled for FHIR R4 and
+With this file saved as @tt{clinic/sushi-config.yaml}, the profile of the first example is compiled for FHIR R4 and
 published as @tt{http://example.org/clinic/StructureDefinition/hba1c-result}:
 
 @verbatim|{
@@ -494,29 +504,27 @@ Without the file, a project is compiled for FHIR R5 under @tt{http://example.org
 @litchar{--canonical} and @litchar{--fhir-version} on the command line set either one, and override
 the file.
 
-The guide file is a language of its own here, in a small way. FHIR has a resource that describes a
-guide, the ImplementationGuide: its name and version, what it depends on, and a list of everything
-it defines, marking which records are examples and of which profile. The file compiles to that
-resource, and a mistake in the file is reported at its line, as in the other languages:
+With a guide file, @tt{fsh clinic/} also writes the ImplementationGuide, the FHIR resource that
+describes a guide: its name and version, what it depends on, its pages, and a list of everything it
+defines, marking which records are examples and of which profile.
+
+@tt{fsh check} reports a mistake in the guide file too, such as @tt{status: actve}:
 
 @verbatim|{
-sushi-config.yaml:2:1: ig check error: status `actve` is not draft, active, retired or unknown (did you mean `active`?)
+sushi-config.yaml:5:1: ig check error: status `actve` is not draft, active, retired or unknown (did you mean `active`?)
+ 5 | status: actve
+   | ^
 }|
 
-That compilation is used where a guide is kept and versioned as a whole: in a
-@hyperlink["https://oloveluck.github.io/fhir/fhir-mcp/index.html"]{fhir-mcp} workspace, where the
-guide file also sets the FHIR version, the packages and the rules for every other language in the
-workspace, and from Racket (@racketmodname[fsh/ig]). The command line reads the file for the facts
-above and does not write the ImplementationGuide resource. The details, including two more keys
-(@tt{global}, a profile every record of a type is held to, and @tt{parameters}), storing a guide,
-releasing a version and pinning the versions of what it uses, are in @tt{ig-guide.md} in the
-repository; @tt{fhir guide ig} prints it.
+@tt{fhir guide ig} prints more about the file: two more keys (@tt{global}, a profile every record of
+a type is held to, and @tt{parameters}), and how a workspace stores a guide, releases a version and
+pins the versions of what it uses.
 
 @subsection[#:tag "dependencies"]{Building on a published guide}
 
 Most guides do not start from bare FHIR. In the United States a patient profile usually starts from
 US Core's. Name the guide under @tt{dependencies} and its profiles, extensions and value sets can
-be used by name:
+be used by name. This is @tt{uscore/sushi-config.yaml}:
 
 @verbatim|{id: example.uscore
 canonical: http://example.org/uscore
@@ -524,6 +532,8 @@ version: 0.1.0
 fhirVersion: 4.0.1
 dependencies:
   hl7.fhir.us.core: 6.1.0}|
+
+and @tt{uscore/patient.fsh}:
 
 @verbatim|{Profile: ClinicPatient
 Parent: USCorePatientProfile
@@ -549,23 +559,27 @@ fsh check: 1 example, 1 with errors; 1 error, 0 warnings
 
 US Core requires every patient to have an identifier, so the example needs one.
 
-A dependency is a @italic{package}: the @tt{.tgz} file a guide is distributed as. Packages are not
-downloaded for you. A dependency @tt{hl7.fhir.us.core: 6.1.0} is looked for as the file
-@tt{hl7.fhir.us.core-6.1.0.tgz}, among the packages that come with the tools (US Core 6.1.0 and
-8.0.0, mCODE 4.0.0, Genomics Reporting 2.0.0, CRMI 2.0.0 and CQF Measures 5.0.0) and then in the
-folders named by the environment variable @tt{FHIR_PACKAGE_PATH}. Packages are published at
-@hyperlink["https://packages.fhir.org"]{packages.fhir.org}. When one is missing, or is there in
-another version than the one asked for, @tt{fsh} and @tt{fsh check} say so and go on, and
-a parent or type that needed it is then reported as not found:
+A dependency is a @italic{package}: the @tt{.tgz} file a guide is distributed as. Some come with the
+tools: US Core (6.1.0, 8.0.0 and 9.0.0), the International Patient Summary 2.0.1, mCODE 4.0.0,
+Genomics Reporting 2.0.0, Structured Data Capture 4.0.0, CRMI 2.0.0 and CQF Measures 5.0.0. Get any
+other from @hyperlink["https://packages.fhir.org"]{packages.fhir.org}, with what it depends on:
 
 @verbatim|{
-fsh: dependency no.such.package 1.0.0 not found (looked for no.such.package-1.0.0.tgz in fhir-spec); its profiles will not resolve
+$ fhir fetch hl7.fhir.uv.ipa 1.1.0
+}|
+
+@tt{fsh} finds what @tt{fhir fetch} got. It also looks in the folders named by the environment
+variable @tt{FHIR_PACKAGE_PATH}, for a file named @tt{<id>-<version>.tgz}. A dependency that is not
+found is reported, and so is each name that needed it:
+
+@verbatim|{
+fsh check: dependency no.such.package 1.0.0 not found (looked for no.such.package-1.0.0.tgz among the installed packages); its profiles will not resolve
 }|
 
 @subsection[#:tag "output"]{The FHIR JSON, and a package}
 
 @tt{fsh clinic/} writes one JSON file per resource into @tt{clinic/fsh-generated/}
-(@litchar{-o} names another folder). If anything fails to compile, the problems are printed and
+(@litchar{-o} names another folder), and with a guide file the ImplementationGuide. If anything fails to compile, the problems are printed and
 nothing is written.
 
 @litchar{--pack} writes the project as a package instead, the form in which a guide is handed to
@@ -601,8 +615,9 @@ describes. See @hyperlink["https://oloveluck.github.io/fhir/fhir-server/index.ht
       (list @tt{fsh lab.fsh} "one file")
       (list @tt{fsh --decompile a.json b.json} "FHIR JSON to FSH, printed"))]
 
-Other options: @litchar{--fhir-version 4.0.1|5.0.0|6.0.0} and @litchar{--canonical <url>}, for a project
-without a guide file or to override it; @litchar{--format text|json|outcome}, how problems are
+Other options: @litchar{--fhir-version 4.0.1|5.0.0|6.0.0-ballot4} and @litchar{--canonical <url>}, for a
+project without a guide file or to override it (compiling only: @tt{check} reads the guide file);
+@litchar{--format text|json|outcome}, how problems are
 reported. @tt{text} is for a person and goes to the error stream; @tt{json} and @tt{outcome} (a
 FHIR OperationOutcome) go to standard output for a program:
 
@@ -617,8 +632,7 @@ which some tools want.
 
 @subsection[#:tag "check"]{What @tt{check} checks}
 
-@tt{fsh check} does everything this package knows how to do with a project, and reports all of
-it in one run:
+One run of @tt{fsh check} reports everything that is wrong:
 
 @itemlist[
 @item{@bold{The text parses.} A parse error says what was unexpected, and where it can, what to
@@ -628,7 +642,7 @@ write instead: @c{unexpected sequence `%` — a quantity's UCUM unit is quoted: 
 Each is reported and the rest still compiles.}
 @item{@bold{Every example is valid}: against FHIR's own definition of its type, against the
 profile it is an instance of, and against that profile's parents, a dependency's included. That
-covers counts, fixed values, types, FHIR's required code sets, slices, invariants, the form of
+covers counts, fixed values, types, required code sets, slices, invariants, the form of
 dates and other simple values, and units.}
 @item{@bold{Maps}, if the project has any (@secref["maps"]).}
 @item{@bold{A server}, with @litchar{--capability} (below).}]
@@ -639,7 +653,8 @@ such rule, so the problem is placed on the instance's first line.
 
 @bold{Examples that are meant to fail.} It is useful to keep examples the profile should refuse.
 Kept in the project they would make every check fail, so put them in a folder of their own and
-check it against the project's definitions:
+check it against the project's definitions. Here @tt{profiles/} holds the first example's file, and
+@tt{bad/no-value.fsh} an instance of its profile with no value:
 
 @verbatim|{
 $ fsh check bad/ --context profiles/
@@ -651,18 +666,36 @@ fsh check: 1 example, 1 with errors; 1 error, 0 warnings
 }|
 
 The context folder's definitions are used; its own examples and problems are left out. If you
-forget the option, the message tells you: @c{(`HbA1cResult` is defined in profiles/lab.fsh: check
-with `--context profiles`)}.
+forget the option, the message tells you: @c|{(`HbA1cResult` is defined in profiles/lab.fsh: check
+with `--context profiles`)}|.
 
 @bold{A server's requirements.} A guide can include a CapabilityStatement: a list of what a server
 that follows the guide must do (which records it serves, which searches and operations).
 @litchar{--capability <id>} generates such a server from the project and reports each requirement it
-would not meet. It needs the guide file and the fhir-server package.
+would not meet. The project must have a guide file. This is a statement that asks for FHIR's
+@tt{$stats} operation, @tt{clinic/server.fsh}:
+
+@verbatim|{Alias: $expectation = http://hl7.org/fhir/StructureDefinition/capabilitystatement-expectation
+
+Instance: clinic-server
+InstanceOf: CapabilityStatement
+Usage: #definition
+* status = #draft
+* date = "2025-01-01"
+* kind = #requirements
+* fhirVersion = #4.0.1
+* format = #json
+* rest.mode = #server
+* rest.resource.type = #Observation
+* rest.resource.interaction.code = #read
+* rest.resource.operation.name = "stats"
+* rest.resource.operation.definition = "http://hl7.org/fhir/OperationDefinition/Observation-stats"
+* rest.resource.operation.extension[$expectation].valueCode = #SHALL}|
 
 @verbatim|{
 $ fsh check clinic/ --capability clinic-server
-clinic/server.fsh:1:1: fsh server error: clinic-server: SHALL Observation stats not met: operation not implemented
- 1 | Instance: clinic-server
+clinic/server.fsh:3:1: fsh server error: clinic-server: SHALL Observation stats not met: operation not implemented
+ 3 | Instance: clinic-server
    | ^^^^^^^^^
 fsh check: 1 example, 0 with errors; 1 error, 0 warnings
   …
@@ -672,7 +705,7 @@ fsh check: 1 example, 0 with errors; 1 error, 0 warnings
 
 You may have FHIR JSON and no FSH: a profile somebody published, a record from a server.
 @litchar{--decompile} writes it as FSH, to read or to go on editing as text. (The HL7 tool that does
-this is called GoFSH.)
+this is called GoFSH.) From the clinic project, with its guide file:
 
 @verbatim|{
 $ fsh --decompile clinic/fsh-generated/Observation-ann-hba1c.json
@@ -686,12 +719,15 @@ Usage: #example
 * valueQuantity = 7.2 '%'
 }|
 
-Give it several files and you get one FSH document. The aim is FSH that compiles back to exactly
-the JSON it came from. Where a short form would lose something, the longer form is written: the
-profile of the first example comes back with its fixed values as @tt{^} rules
-(@c{* status ^patternCode = "final"}), which mean the same as @c{* status = #final}.
+Give it several files and you get one FSH document. The FSH is written to compile
+back to exactly the JSON it came from. Where a short form would lose something, the longer form is
+written: a profile's fixed values come back as @tt{^} rules (@c{* status ^patternCode = "final"}),
+which mean the same as @c{* status = #final}.
 
 @subsection[#:tag "module"]{As a module, from Racket}
+
+This section and the next need Racket, with the packages installed as the
+@hyperlink["https://oloveluck.github.io/fhir/"]{front page} describes.
 
 A @tt{.fsh} file whose first line is @tt{#lang fsh} is a Racket module, so a program can require it
 and use what it defines. The file is compiled when the program is built: a misspelt field in a
@@ -757,13 +793,15 @@ resource it was given; a resource that claims no profile it can find is written 
 
 A project may also hold @tt{.map} files in the
 @hyperlink["https://oloveluck.github.io/fml/"]{FHIR Mapping Language}, which converts data from
-one structure to another (it needs the fml package). Their compiled form joins the package, and
+one structure to another. Their compiled form joins the package, and
 @tt{check} checks each map against the project's structures, runs it over the examples of its
-source structure and validates the results against its target; findings are placed in the map.
+source structure and validates the results against its target. Findings are placed in the map.
+@hyperlink["https://oloveluck.github.io/fml/"]{The mapping language's manual} builds such a project
+step by step.
+
 The structure a map reads is often not FHIR at all but a form or a message, described with
 @tt{Logical:}. An @tt{Instance:} of a logical model is written like any other, naming the model by
-its name or its @tt{Id}. A logical model has no @tt{id} element, so such an instance's file is named
-after the Instance (@tt{intake-ann-intake.json}). The worked project is @tt{fhir-examples/examples/intake-maps}.
+its name or its @tt{Id}.
 
 @section{In an editor, and for an AI agent}
 
@@ -777,29 +815,25 @@ and the fields available at a path.}
 @item{@bold{For an agent.} In an
 @hyperlink["https://oloveluck.github.io/fhir/fhir-mcp/index.html"]{fhir-mcp} workspace the FSH
 files are one project: writing a file answers its problems at their lines, every example is
-validated, and what the FSH defines is visible to the other languages by its address. The
-repository's @tt{guide.md} is the language written for an agent to read (fhir-mcp serves it as
-@tt{learn://fsh}; @tt{fhir guide fsh} prints it), @tt{ig-guide.md} is the same for the guide
-file (@tt{learn://ig}), and @tt{.claude/skills/fsh} is the workflow for an agent using the command
-line.}]
+validated, and what the FSH defines is visible to the other languages by its address. @tt{fhir guide fsh} prints the language written
+for an agent to read, and @tt{fhir guide ig} the same for the guide file; fhir-mcp serves them as
+@tt{learn://fsh} and @tt{learn://ig}. The repository's @tt{.claude/skills/fsh} is the workflow for an
+agent using the command line.}]
 
 @section[#:tag "limits"]{Limits}
 
 @itemlist[
-@item{@bold{FHIR versions.} R4 (4.0.1) and R5 (5.0.0).}
-@item{@bold{Codes.} An example's codes are tested against the code sets FHIR itself requires (a
-status, a patient's gender) and against a @italic{required} binding your own profile adds, to a
-value set of the project or of a package. A value set that selects from a code system which is not
-on the machine (SNOMED CT, LOINC) by rule cannot be decided and is passed over; so are bindings
-weaker than required. See
+@item{@bold{FHIR versions.} R4 (4.0.1), R5 (5.0.0) and R6 as its fourth ballot (6.0.0-ballot4).}
+@item{@bold{Codes.} Only @italic{required} bindings are checked. A value set that selects by rule
+from a code system which is not on the machine (SNOMED CT, LOINC) cannot be decided and is passed
+over. See
 @hyperlink["https://oloveluck.github.io/fhir/fhir-tx/index.html"]{fhir-tx}.}
 @item{@bold{Links are not followed.} @c{Reference(Patient/ann)} is not checked to lead to a record
 that exists.}
-@item{@bold{Packages are not downloaded.} A dependency must already be on the machine
+@item{@bold{Packages are not downloaded by @tt{fsh}.} @tt{fhir fetch} gets them
 (@secref["dependencies"]).}
-@item{@bold{The website of a guide is not built.} The pages, menus and the readable summary inside
-each resource (its narrative) are the work of HL7's IG Publisher. The command line does not write
-the ImplementationGuide resource either; @racketmodname[fsh/ig] and a fhir-mcp workspace do.}
+@item{@bold{The website of a guide is another tool's work}: @tt{fhir-site} here, or HL7's IG
+Publisher. They also write the readable summary inside each resource (its narrative).}
 @item{@bold{Snapshots are on request} (@litchar{--snapshot}); the default output is the
 differential.}
 @item{@bold{Not everything SUSHI writes is reproduced.} For the published guides this is tested on,
@@ -843,8 +877,7 @@ to be served there.}
 one purpose. @bold{ImplementationGuide} is the FHIR resource that describes one.}
 @item{@bold{Package}: the @tt{.tgz} file a guide is distributed as.}
 @item{@bold{SUSHI}: HL7's compiler for FSH, the reference for the language.
-@bold{sushi-config.yaml} is the guide file it reads. @bold{GoFSH} is HL7's tool for the other
-direction, FHIR to FSH. The @bold{IG Publisher} is HL7's tool that turns SUSHI's output into a
+@bold{GoFSH} is HL7's tool for the other direction, FHIR to FSH. The @bold{IG Publisher} is HL7's tool that turns SUSHI's output into a
 guide's website and package.}
 @item{@bold{Logical model}: a description of a data structure that is not a FHIR resource.}
 @item{@bold{UCUM}: the standard for writing units (@tt{mm[Hg]}, @tt{/min}, @tt{%}).}
@@ -873,27 +906,15 @@ this compiler never reports an error where SUSHI reports none.}
 trip.}
 @item{mCODE's examples, compiled and packed here, all validate against the profiles compiled here,
 as they do against the published package.}
-@item{FSH is read by a hand-written parser, for speed; it is the only parser that runs. The
-grammar (a port of SUSHI's FSH.g4) is kept as the published statement of what it reads: a test
-requires the parser generated from it to give the same tree, or to refuse the same token, for every
-guide above, SUSHI's test texts, thousands of generated and broken ones and every short sequence
-of tokens. The tokenizer is written by hand too, and held the same way to SUSHI's token rules
-(written as the rules of a generated lexer): the same tokens, or the same refusal, for every text
-above and every short string of the characters the rules tell apart, 1.7 million texts in all.}
-@item{Both are held to the grammar files the FSH specification posts (SUSHI 3.8.0's, kept byte for
-byte) as the ANTLR tool reads them: over 109,713 FSH texts, ANTLR's lexer and parser cut the same
-tokens, read the same texts with the rules nested the same way, and refuse the others at the same
-token. The few texts this package cuts otherwise (a @tt{Reference(…)} that is no list of names, for
-one) ANTLR refuses too, and each is an error here, said where it is written. One form is read as
-SUSHI's later grammar reads it and the posted one does not: a multi-line string as an invariant's
-@tt{Expression:} or a mapping's comment.}]
+@item{The parser is held to the grammar the FSH specification posts: over 109,713 texts it reads
+what that grammar reads and refuses the others at the same token.}]
 
 The repository's @tt{TESTING.md} says what the remaining differences are and how to run the tests.
 To work on the compiler itself, install the packages from source with the repositories side by
 side, then run everything:
 
 @verbatim{
-raco pkg install --link --auto ../fhir/fhir ../fhir/fhir-spec ../fhirpath ../vcl ../fhir/fhir-tx ../fhir/fhir-validation .
+raco pkg install --link --auto ../fhir/fhir ../fhir/fhir-spec ../ucum ../fhirpath ../vcl ../fhir/fhir-tx ../fhir/fhir-validation .
 raco test .
 }
 
@@ -1048,7 +1069,7 @@ What the struct's fields do not hold, read from the file: the dependencies with 
 every FHIR version listed; and the id of the Parameters resource that
 @tt{parameters: path-expansion-params: …/Parameters-<id>.json} names (the guide's pinned versions).}
 @defproc[(dependency-packages [deps (listof (cons/c string? string?))]) (values (listof path?) (listof (cons/c string? string?)))]{
-Each dependency's package as @tt{<id>-<version>.tgz}, in @tt{fhir-spec} or the package directories,
+Each dependency's package as @tt{<id>-<version>.tgz}, in the package directories or @tt{fhir-spec},
 and the ones missing.}
 @defproc[(implicit-packages [fhir-version (or/c string? #f)]) (listof path?)]{
 The packages SUSHI loads without being asked — the newest @tt{hl7.fhir.uv.extensions} and
@@ -1064,14 +1085,17 @@ and back. The workspace support that uses it is @tt{fsh/ig-workspace} (language 
 @defproc[(implementation-guide [config ig-config?] [resources (listof hash?)]
                                [#:fhir-version fhir-version (or/c string? #f) #f]
                                [#:canonical canonical (or/c string? #f) #f]
-                               [#:labels labels (hash/c string? list?) (hash)]) hash?]{
+                               [#:labels labels (hash/c string? list?) (hash)]
+                               [#:root root (or/c path-string? #f) #f]) hash?]{
 The ImplementationGuide: the file's id, url (@tt{<canonical>/ImplementationGuide/<id>}), version,
 name, title, status (draft when absent), publisher, license, FHIR version, dependencies and
 @tt{global} profiles, and one @tt{definition.resource} per resource given. A resource with a
 @tt{url} is listed as a definition; any other as an example, of the first profile it claims that
 this guide defines. @racket[labels] (from @racket[instance-labels]) names and describes examples by
 their FSH @tt{Title:} and @tt{Description:}. The two keywords are used where the file gives no FHIR
-version or canonical. Pages, menus and templates are not written.}
+version or canonical. @racket[root], the folder of the guide file, gives the guide its pages (the
+file's @tt{pages}, else the page files under @tt{input/}) and its groups. Menus and templates are not
+written.}
 @defproc[(implementation-guide->config-text [guide hash?]) string?]{
 An ImplementationGuide as the @tt{sushi-config.yaml} that states it: compiling the text gives the
 guide's header, dependencies, globals and parameters back. What the guide lists is not written; it

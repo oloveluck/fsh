@@ -9,7 +9,7 @@ Read [`guide.md`](../../../guide.md) first: the language in brief, a cheat sheet
 example (both checked by the tests), and the common problems with the messages they produce (that
 guide is what fhir-mcp serves as `learn://fsh`). This skill is the workflow around it.
 
-`fsh` and `raco fsh` are the same tool (the standalone build is `dist/bin/fsh`).
+`fsh` (the downloaded tool) and `raco fsh` (with Racket) are the same command.
 
 ## The loop
 1. **Write** the `.fsh` files of one project in a directory (a `sushi-config.yaml` beside them, or
@@ -38,8 +38,9 @@ guide is what fhir-mcp serves as `learn://fsh`). This skill is the workflow arou
 
 ## Output
 - `raco fsh dir/ -o out/` — the resources as FHIR JSON files, one per resource (default
-  `dir/fsh-generated`). `--fhir-version 4.0.1|5.0.0|6.0.0` (R6 is its fourth ballot), `--canonical <url>` when there is no
-  sushi-config; `--snapshot` adds snapshots.
+  `dir/fsh-generated`), and the ImplementationGuide when there is a sushi-config.yaml.
+  `--fhir-version 4.0.1|5.0.0|6.0.0-ballot4`, `--canonical <url>` when there is no sushi-config;
+  `--snapshot` adds snapshots.
 - `raco fsh dir/ --pack out.tgz` — a FHIR NPM package (package.json from sushi-config.yaml,
   conformance resources in `package/`, examples in `package/example/`), servable by
   `raco fhir-server serve-ig out.tgz`. Needs a sushi-config.yaml (its id; version 0.1.0 when it
