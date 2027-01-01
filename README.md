@@ -1,7 +1,7 @@
 # fsh — FHIR Shorthand
 
 [![CI](https://img.shields.io/github/actions/workflow/status/oloveluck/fsh/docs.yml?branch=main&label=CI)](https://github.com/oloveluck/fsh/actions/workflows/docs.yml)
-[![Install fsh](https://img.shields.io/badge/install-fsh-aa00ff)](#install)
+[![raco pkg install fsh](https://img.shields.io/badge/raco_pkg_install-fsh-aa00ff)](https://pkgs.racket-lang.org/package/fsh)
 [![Documentation](https://img.shields.io/badge/read-documentation-blue)](https://oloveluck.github.io/fsh/)
 [![MIT License](https://img.shields.io/badge/license-MIT-green)](https://github.com/oloveluck/fsh/blob/main/LICENSE)
 
@@ -43,7 +43,8 @@ curl -fsSL https://raw.githubusercontent.com/oloveluck/fhir/main/install.sh | sh
 ```
 
 This installs `fsh` and the [rest of the FHIR tools](https://github.com/oloveluck/fhir) as native
-binaries, for Linux (x86-64) and macOS. With Racket, `raco fsh` is the same command.
+binaries, for Linux (x86-64) and macOS. For Racket,
+`raco pkg install --auto fsh` installs it as a package, and the command is `raco fsh`.
 
 ## Documentation
 
