@@ -17,6 +17,7 @@
 (provide (contract-out
           [pack-package! (->* (path-string? ig-config? (listof hash?) (hash/c string? string?))
                               (#:unnamed (listof string?)) path?)]
+          [with-map-ids (-> (listof hash?) (listof hash?))]
           [artifact-file-names (->* ((listof hash?)) ((listof string?)) (listof string?))]
           [conformance-type? (-> string? boolean?)]))
 
@@ -58,6 +59,15 @@
             ([k '(url version kind type)] #:when (string? (hash-ref r k #f)))
     (hash-set h k (hash-ref r k))))
 
+;; with-map-ids : (listof resource) -> (listof resource)   a StructureMap that states no id, as it is
+;; written out: its url's last step is its id, so that it is a file (and a resource of a package) of its
+;; own name. Only where artifacts are written: in a workspace the map is also what fml says it is.
+(define (with-map-ids artifacts)
+  (for/list ([a (in-list artifacts)])
+    (define step (and (equal? (hash-ref a 'resourceType #f) "StructureMap") (not (hash-ref a 'id #f))
+                      (regexp-match #px"([A-Za-z0-9.-]{1,64})$" (hash-ref a 'url ""))))
+    (if step (hash-set a 'id (cadr step)) a)))
+
 ;; artifact-file-names : (listof resource) [(listof string)] -> (listof string)   <Type>-<id>.json,
 ;; one name per artifact. A resource with no id (an instance of a logical model, which has no `id`
 ;; element) is named by `unnamed` — the names of the Instances that made the id-less resources, in
@@ -77,7 +87,8 @@
 
 ;; pack-package! : out.tgz config resources usages [#:unnamed names] -> out path
 ;; usages: instance id -> "#example" | "#definition" (default #example)
-(define (pack-package! out cfg resources usages #:unnamed [unnamed '()])
+(define (pack-package! out cfg given usages #:unnamed [unnamed '()])
+  (define resources (with-map-ids given))
   (define dir (make-temporary-file "fsh-pack-~a" 'directory))
   (define pkg (build-path dir "package"))
   (make-directory* (build-path pkg "example"))
@@ -118,4 +129,9 @@
                 '("StructureDefinition-intake.json" "intake-ann-intake.json" "Patient-p.json" "intake-bob-intake.json"))
   (check-equal? (artifact-file-names as)
                 '("StructureDefinition-intake.json" "intake-instance.json" "Patient-p.json" "intake-instance-2.json"))
+  ;; a map beside an instance with no id: each has a name
+  (check-equal? (artifact-file-names
+                 (with-map-ids (list (hasheq 'resourceType "Form") (hasheq 'resourceType "StructureMap" 'url "http://x.org/StructureMap/FormToBP")))
+                 '("form-1"))
+                '("Form-form-1.json" "StructureMap-FormToBP.json"))
   (check-equal? (artifact-file-names as '("only-one")) (artifact-file-names as)))

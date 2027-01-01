@@ -24,6 +24,7 @@
          (only-in fhir/sd/sd-index sd-index-available?)
          (only-in fsh/project compile-project pack-project! fsh-files project-missing project-diagnostics project-texts
                   project-artifacts project-config project-files project-file-names)
+         (only-in "pack.rkt" with-map-ids)
          (only-in fsh/ig-config ig-config-id ig-config-version read-ig-config ig-config-canonical)
          (only-in fsh/project find-config project-located project-fhir-version)
          (only-in fsh/ig implementation-guide instance-labels)
@@ -59,7 +60,7 @@
                       #:text-of (lambda (s) (and s (hash-ref (project-texts p) s #f))))
     (when (for/or ([d (in-list (project-diagnostics p))]) (eq? (diagnostic-severity d) 'error))
       (exit 1)))
-  (define artifacts (project-artifacts p))
+  (define artifacts (with-map-ids (project-artifacts p)))
   (when pack
     (define cfg (project-config p))
     (unless cfg (eprintf "fsh: --pack needs the project's sushi-config.yaml (package id, version, dependencies)\n") (exit 2))
