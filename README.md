@@ -1,5 +1,10 @@
 # fsh — FHIR Shorthand
 
+[![CI](https://img.shields.io/github/actions/workflow/status/oloveluck/fsh/docs.yml?branch=main&label=CI)](https://github.com/oloveluck/fsh/actions/workflows/docs.yml)
+[![Install fsh](https://img.shields.io/badge/install-fsh-aa00ff)](#install)
+[![Documentation](https://img.shields.io/badge/read-documentation-blue)](https://oloveluck.github.io/fsh/)
+[![MIT License](https://img.shields.io/badge/license-MIT-green)](https://github.com/oloveluck/fsh/blob/main/LICENSE)
+
 > One of the [FHIR languages](https://github.com/oloveluck/fhir), a set of small languages for health
 > data, built for people and AI agents: say what valid health data looks like, and compile it to FHIR.
 
