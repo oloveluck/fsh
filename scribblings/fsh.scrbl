@@ -55,7 +55,8 @@ to its rules too (@secref["project"]).}
 @section[#:tag "first"]{A first example}
 
 @bold{1. Install} the tools as the @hyperlink["https://oloveluck.github.io/fhir/"]{family's front
-page} describes. The command is then @tt{raco fsh} (or @tt{fsh}, if you built the standalone tools).
+page} describes. The command is then @tt{fsh}. (With the
+packages installed from source, @tt{raco fsh} is the same command.)
 
 @bold{2. Write a profile and an example of it.} Make a folder, @tt{clinic/}, and in it a file
 @tt{lab.fsh}. The profile says what an HbA1c result (a blood test used to follow diabetes) must look
@@ -101,7 +102,7 @@ the field is written @tt{valueQuantity}; the unit goes in single quotes.}]
 @bold{3. Check it.}
 
 @verbatim|{
-$ raco fsh check clinic/
+$ fsh check clinic/
 fsh check: 1 example, 0 with errors; 0 errors, 0 warnings
   canonical: http://example.org (default; a sushi-config.yaml beside the files sets it: `canonical: http://…`)
 }|
@@ -115,7 +116,7 @@ own.
 @bold{4. Make a mistake.} Change the example's status to @c{#preliminary} and check again:
 
 @verbatim|{
-$ raco fsh check clinic/
+$ fsh check clinic/
 clinic/lab.fsh:17:3: fsh validate error: instance ann-hba1c: Observation.status: value does not match required pattern "final" (constrained by profile HbA1cResult at line 8)
  17 | * status = #preliminary
     |   ^^^^^^
@@ -130,7 +131,7 @@ The command ends with exit status 1, so a script can tell. Put @c{#final} back.
 @bold{5. Get the FHIR.} Without @tt{check}, the command writes the resources as JSON files:
 
 @verbatim|{
-$ raco fsh clinic/
+$ fsh clinic/
   StructureDefinition-hba1c-result.json
   Observation-ann-hba1c.json
 fsh: wrote 2 artifact(s) to clinic/fsh-generated
@@ -228,7 +229,7 @@ A path the parent does not have is caught when the profile is compiled, with the
 meant:
 
 @verbatim|{
-$ raco fsh clinic/
+$ fsh clinic/
 clinic/lab.fsh:10:3: fsh compile error: profile: HbA1cResult: `subjct` is not an element of Observation (did you mean `subject`?)
  10 | * subjct 1..1
     |   ^^^^^^
@@ -342,7 +343,7 @@ InstanceOf: HeartRate
 * valueQuantity = 300 '/min'}|
 
 @verbatim|{
-$ raco fsh check heart/
+$ fsh check heart/
 heart/hr.fsh:17:3: fsh validate error: instance fast: Observation: hr-range: A heart rate is between 20 and 250 /min (found valueQuantity.value = 300)
  17 | * valueQuantity = 300 '/min'
     |   ^^^^^^^^^^^^^
@@ -387,7 +388,7 @@ After that @tt{component[systolic]} is a path like any other, in the profile and
 The instance does not repeat the slices' codes: the compiler fills them in from the profile.
 
 @verbatim|{
-$ raco fsh check bp/
+$ fsh check bp/
 bp/bp.fsh:21:3: fsh validate error: instance reading-1: Observation.component.value[x]: valueString is not allowed in slice 'diastolic' (value[x]: Quantity) (constrained by profile BloodPressure at line 14)
  21 | * component[diastolic].valueString = "ninety"
     |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -484,7 +485,7 @@ With this file in @tt{clinic/}, the profile of the first example is compiled for
 published as @tt{http://example.org/clinic/StructureDefinition/hba1c-result}:
 
 @verbatim|{
-$ raco fsh check clinic/
+$ fsh check clinic/
 fsh check: 1 example, 0 with errors; 0 errors, 0 warnings
   canonical: http://example.org/clinic (…/clinic/sushi-config.yaml)
 }|
@@ -509,7 +510,7 @@ workspace, and from Racket (@racketmodname[fsh/ig]). The command line reads the 
 above and does not write the ImplementationGuide resource. The details, including two more keys
 (@tt{global}, a profile every record of a type is held to, and @tt{parameters}), storing a guide,
 releasing a version and pinning the versions of what it uses, are in @tt{ig-guide.md} in the
-repository; @tt{raco fhir guide ig} prints it.
+repository; @tt{fhir guide ig} prints it.
 
 @subsection[#:tag "dependencies"]{Building on a published guide}
 
@@ -538,7 +539,7 @@ InstanceOf: ClinicPatient
 Your profile adds one rule, and inherits all of its parent's. The example is held to both:
 
 @verbatim|{
-$ raco fsh check uscore/
+$ fsh check uscore/
 uscore/patient.fsh:6:1: fsh validate error: instance ann: Patient.identifier: minimum required = 1, but found 0 (no rule of ann writes `identifier`)
  6 | Instance: ann
    | ^^^^^^^^^
@@ -554,7 +555,7 @@ downloaded for you. A dependency @tt{hl7.fhir.us.core: 6.1.0} is looked for as t
 8.0.0, mCODE 4.0.0, Genomics Reporting 2.0.0, CRMI 2.0.0 and CQF Measures 5.0.0) and then in the
 folders named by the environment variable @tt{FHIR_PACKAGE_PATH}. Packages are published at
 @hyperlink["https://packages.fhir.org"]{packages.fhir.org}. When one is missing, or is there in
-another version than the one asked for, @tt{raco fsh} and @tt{raco fsh check} say so and go on, and
+another version than the one asked for, @tt{fsh} and @tt{fsh check} say so and go on, and
 a parent or type that needed it is then reported as not found:
 
 @verbatim|{
@@ -563,7 +564,7 @@ fsh: dependency no.such.package 1.0.0 not found (looked for no.such.package-1.0.
 
 @subsection[#:tag "output"]{The FHIR JSON, and a package}
 
-@tt{raco fsh clinic/} writes one JSON file per resource into @tt{clinic/fsh-generated/}
+@tt{fsh clinic/} writes one JSON file per resource into @tt{clinic/fsh-generated/}
 (@litchar{-o} names another folder). If anything fails to compile, the problems are printed and
 nothing is written.
 
@@ -571,7 +572,7 @@ nothing is written.
 other tools. It needs the guide file, for the package's name and version:
 
 @verbatim|{
-$ raco fsh clinic/ --pack clinic-0.1.0.tgz
+$ fsh clinic/ --pack clinic-0.1.0.tgz
 fsh: packed 2 resource(s) into …/clinic-0.1.0.tgz
 }|
 
@@ -582,7 +583,7 @@ and @tt{package/package.json} carries the name, version and dependencies. Withou
 package is written as @tt{<id>-<version>.tgz} in the current folder.
 
 A package that contains a description of a server (a CapabilityStatement) can be run as one:
-@tt{raco fhir-server serve-ig clinic-0.1.0.tgz} starts a FHIR server that accepts what the guide
+@tt{fhir-server serve-ig clinic-0.1.0.tgz} starts a FHIR server that accepts what the guide
 describes. See @hyperlink["https://oloveluck.github.io/fhir/fhir-server/index.html"]{fhir-server}.
 
 @section[#:tag "running"]{Running it}
@@ -590,15 +591,15 @@ describes. See @hyperlink["https://oloveluck.github.io/fhir/fhir-server/index.ht
 @subsection[#:tag "cli"]{Command line}
 
 @tabular[#:style 'boxed #:sep @hspace[2]
-(list (list @tt{raco fsh check clinic/} "compile, then test every example against the profiles; each problem at its FSH line")
-      (list @tt{raco fsh check bad/ --context profiles/} @elem{check one folder against another folder's definitions; repeat @litchar{--context} for more})
-      (list @tt{raco fsh check clinic/ --capability <id>} "also report what a server generated from the guide would not do")
-      (list @tt{raco fsh clinic/} @elem{compile every @tt{.fsh} under the folder to @tt{clinic/fsh-generated/<Type>-<id>.json}})
-      (list @tt{raco fsh clinic/ -o out/} "the same, into another folder")
-      (list @tt{raco fsh clinic/ --pack [out.tgz]} @elem{write the package (and, with @litchar{-o}, the JSON files too)})
-      (list @tt{raco fsh clinic/ --snapshot} "also write each profile's snapshot (see below)")
-      (list @tt{raco fsh lab.fsh} "one file")
-      (list @tt{raco fsh --decompile a.json b.json} "FHIR JSON to FSH, printed"))]
+(list (list @tt{fsh check clinic/} "compile, then test every example against the profiles; each problem at its FSH line")
+      (list @tt{fsh check bad/ --context profiles/} @elem{check one folder against another folder's definitions; repeat @litchar{--context} for more})
+      (list @tt{fsh check clinic/ --capability <id>} "also report what a server generated from the guide would not do")
+      (list @tt{fsh clinic/} @elem{compile every @tt{.fsh} under the folder to @tt{clinic/fsh-generated/<Type>-<id>.json}})
+      (list @tt{fsh clinic/ -o out/} "the same, into another folder")
+      (list @tt{fsh clinic/ --pack [out.tgz]} @elem{write the package (and, with @litchar{-o}, the JSON files too)})
+      (list @tt{fsh clinic/ --snapshot} "also write each profile's snapshot (see below)")
+      (list @tt{fsh lab.fsh} "one file")
+      (list @tt{fsh --decompile a.json b.json} "FHIR JSON to FSH, printed"))]
 
 Other options: @litchar{--fhir-version 4.0.1|5.0.0|6.0.0} and @litchar{--canonical <url>}, for a project
 without a guide file or to override it; @litchar{--format text|json|outcome}, how problems are
@@ -616,7 +617,7 @@ which some tools want.
 
 @subsection[#:tag "check"]{What @tt{check} checks}
 
-@tt{raco fsh check} does everything this package knows how to do with a project, and reports all of
+@tt{fsh check} does everything this package knows how to do with a project, and reports all of
 it in one run:
 
 @itemlist[
@@ -641,7 +642,7 @@ Kept in the project they would make every check fail, so put them in a folder of
 check it against the project's definitions:
 
 @verbatim|{
-$ raco fsh check bad/ --context profiles/
+$ fsh check bad/ --context profiles/
 bad/no-value.fsh:1:1: fsh validate error: instance no-value: Observation.value[x]: minimum required = 1, but found 0 (no rule of no-value writes `value`) (constrained by profile HbA1cResult at profiles/lab.fsh:11:3)
  1 | Instance: no-value
    | ^^^^^^^^^
@@ -659,7 +660,7 @@ that follows the guide must do (which records it serves, which searches and oper
 would not meet. It needs the guide file and the fhir-server package.
 
 @verbatim|{
-$ raco fsh check clinic/ --capability clinic-server
+$ fsh check clinic/ --capability clinic-server
 clinic/server.fsh:1:1: fsh server error: clinic-server: SHALL Observation stats not met: operation not implemented
  1 | Instance: clinic-server
    | ^^^^^^^^^
@@ -674,7 +675,7 @@ You may have FHIR JSON and no FSH: a profile somebody published, a record from a
 this is called GoFSH.)
 
 @verbatim|{
-$ raco fsh --decompile clinic/fsh-generated/Observation-ann-hba1c.json
+$ fsh --decompile clinic/fsh-generated/Observation-ann-hba1c.json
 Instance: ann-hba1c
 InstanceOf: Observation
 Usage: #example
@@ -698,7 +699,7 @@ profile stops the build, at its line, and the built module holds the compiled re
 loading it compiles nothing. @tt{raco make} builds it again when the file, its
 @tt{sushi-config.yaml} or a package it depends on changes. A file that uses a name another file
 defines (its profile, a rule set) cannot be compiled on its own: it is compiled when it is loaded,
-after the module that defines the name. (@tt{raco fsh} reads a file with or without that first line.)
+after the module that defines the name. (@tt{fsh} reads a file with or without that first line.)
 
 @racketblock[
 (require (only-in "lab.fsh" compiled canonical-of)
@@ -739,7 +740,7 @@ The steps the command line does, one at a time. Each loads the FHIR version's ty
 (define p (compile-project "clinic/"))             (code:comment "a project, with its sushi-config.yaml")
 (project-artifacts p)                              (code:comment "the resources")
 (project-diagnostics p)                            (code:comment "every problem, positioned")
-(check-report-diagnostics (check-fsh-project "clinic/"))  (code:comment "what raco fsh check reports")
+(check-report-diagnostics (check-fsh-project "clinic/"))  (code:comment "what fsh check reports")
 (fhir->fsh resource)                               (code:comment "a JSON value -> FSH text")
 (fhir->fsh/of-profile resource)                    (code:comment "... as an Instance OF the profile it claims")
 ]
@@ -778,7 +779,7 @@ and the fields available at a path.}
 files are one project: writing a file answers its problems at their lines, every example is
 validated, and what the FSH defines is visible to the other languages by its address. The
 repository's @tt{guide.md} is the language written for an agent to read (fhir-mcp serves it as
-@tt{learn://fsh}; @tt{raco fhir guide fsh} prints it), @tt{ig-guide.md} is the same for the guide
+@tt{learn://fsh}; @tt{fhir guide fsh} prints it), @tt{ig-guide.md} is the same for the guide
 file (@tt{learn://ig}), and @tt{.claude/skills/fsh} is the workflow for an agent using the command
 line.}]
 
@@ -808,7 +809,7 @@ IG Publisher would convert it.}
 @item{@bold{The decompiler writes plain FSH.} It does not gather repeated addresses into aliases or
 repeated rules into rule sets, and it writes a profile's fixed values as @tt{^} rules.}
 @item{@bold{Building a module is not checking it.} Building a @tt{#lang fsh} file compiles it and
-catches a misspelt field; only @tt{raco fsh check} (or @racket[check-fsh-project]) validates the
+catches a misspelt field; only @tt{fsh check} (or @racket[check-fsh-project]) validates the
 examples.}
 @item{@bold{A built module is what was built.} A program run over compiled files without
 @tt{raco make} uses the resources of the last build, as any Racket program uses its compiled
