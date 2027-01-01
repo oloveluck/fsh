@@ -1,9 +1,7 @@
 # fsh — FHIR Shorthand
 
-> Part of [fhir](https://github.com/oloveluck/fhir), a toolkit for AI agents on FHIR: an
-> agent reads and writes FHIR's languages, and the JSON is what they compile to. Asked to state a
-> published profile's requirements, a model gets 1427 of 1431 constraints right in FSH at half the
-> tokens of the JSON; a correction to stored data is the rules that change, 26 tokens against 535.
+> One of the [FHIR languages](https://github.com/oloveluck/fhir), a set of small languages for health
+> data, built for people and AI agents: say what valid health data looks like, and compile it to FHIR.
 
 [FHIR Shorthand](https://hl7.org/fhir/uv/shorthand/) (FSH) is the language people write FHIR
 *profiles* in: the rules that say what valid health data looks like in one setting, with the code
@@ -34,8 +32,12 @@ fsh check: 1 example, 1 with errors; 1 error, 0 warnings
 
 ## Install
 
-Build the [fhir family's tools](https://github.com/oloveluck/fhir#install) once; `fsh` is one of
-them. With Racket, `raco fsh` is the same command.
+```bash
+curl -fsSL https://raw.githubusercontent.com/oloveluck/fhir/main/install.sh | sh
+```
+
+This installs `fsh` and the [rest of the FHIR tools](https://github.com/oloveluck/fhir) as native
+binaries, for Linux (x86-64) and macOS. With Racket, `raco fsh` is the same command.
 
 ## Documentation
 
