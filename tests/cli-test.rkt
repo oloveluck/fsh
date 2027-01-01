@@ -69,7 +69,7 @@ Parent: Observation
   (define-values (code out err) (fsh "warned" "--fhir-version" "4.0.1" "-o" "warned-out"))
   (check-equal? code 0)
   (check-regexp-match #rx"a[.]fsh:1:1: fsh compile warning: profile: P: `value\\[x\\]` is given a maximum of 28" err)
-  (check-regexp-match #rx"wrote 1 artifact" out)
+  (check-regexp-match #rx"wrote 1 file" out)
   (check-true (file-exists? (build-path dir "warned-out" "StructureDefinition-P.json"))))
 
 (delete-directory/files dir)

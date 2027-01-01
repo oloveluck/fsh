@@ -1396,3 +1396,9 @@ test that fails without it.
   numeric prefix ordering, titles in SUSHI's title case), under a generated `toc.html` — and the
   config's `groups` as `grouping` and each resource's `groupingId`. Held to SUSHI's IPS guide's
   page tree (the same). `generation` is `code:guide-page-generation`.
+
+## A map in an R4 guide is R4 (2027-01-01)
+fml writes a StructureMap in R5's form; where artifacts are written for an R4 project (files and packages),
+`pack.rkt`'s `with-maps-written` puts it in R4's (`r4-map`: typeMode, contextType, a call's `variable`,
+`defaultValueString`, a concept map's `equivalence`). In a workspace the map stays as fml says it, or the two
+languages would define one map differently. `r4-map-test.rkt` in fhir-examples validates a packed one.

@@ -256,7 +256,7 @@
     (instance-id (car l))))
 (define (assoc-ref* m k) (let ([p (assoc k m)]) (and p (cdr p))))
 ;; project-file-names : project -> (listof string)
-(define (project-file-names p) (artifact-file-names (with-map-ids (project-artifacts p)) (unnamed-instances p)))
+(define (project-file-names p) (artifact-file-names (with-maps-written (project-artifacts p) (project-fhir-version p)) (unnamed-instances p)))
 
 (module+ test
   (require rackunit racket/file fhir/diagnostic)

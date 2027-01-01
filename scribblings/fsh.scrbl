@@ -134,7 +134,7 @@ The command ends with exit status 1, so a script can tell. Put @c{#final} back.
 $ fsh clinic/
   StructureDefinition-hba1c-result.json
   Observation-ann-hba1c.json
-fsh: wrote 2 artifact(s) to clinic/fsh-generated
+fsh: wrote 2 files to clinic/fsh-generated
 }|
 
 The first file is the profile as FHIR knows it, a @italic{StructureDefinition}. The second is the
@@ -587,7 +587,7 @@ other tools. It needs the guide file, for the package's name and version:
 
 @verbatim|{
 $ fsh clinic/ --pack clinic-0.1.0.tgz
-fsh: packed 2 resource(s) into …/clinic-0.1.0.tgz
+fsh: packed 2 resources into …/clinic-0.1.0.tgz
 }|
 
 Add @litchar{-o out/} to have the JSON files as well.

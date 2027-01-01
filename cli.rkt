@@ -18,13 +18,13 @@
 ;;;   raco fsh --decompile <file.json>...   the reverse direction (GoFSH-style): print FSH text
 ;;; Exit codes: 0 ok · 1 FSH error · 2 usage.
 
-(require json
+(require json (only-in fhir/subcommands counted)
          (only-in racket/file make-directory*)
          (only-in racket/path path-only)
          (only-in fhir/sd/sd-index sd-index-available?)
          (only-in fsh/project compile-project pack-project! fsh-files project-missing project-diagnostics project-texts
                   project-artifacts project-config project-files project-file-names)
-         (only-in "pack.rkt" with-map-ids)
+         (only-in "pack.rkt" with-maps-written)
          (only-in fsh/ig-config ig-config-id ig-config-version read-ig-config ig-config-canonical)
          (only-in fsh/project find-config project-located project-fhir-version)
          (only-in fsh/ig implementation-guide instance-labels)
@@ -60,13 +60,13 @@
                       #:text-of (lambda (s) (and s (hash-ref (project-texts p) s #f))))
     (when (for/or ([d (in-list (project-diagnostics p))]) (eq? (diagnostic-severity d) 'error))
       (exit 1)))
-  (define artifacts (with-map-ids (project-artifacts p)))
+  (define artifacts (with-maps-written (project-artifacts p) (project-fhir-version p)))
   (when pack
     (define cfg (project-config p))
     (unless cfg (eprintf "fsh: --pack needs the project's sushi-config.yaml (package id, version, dependencies)\n") (exit 2))
     (define tgz (pack-project! p (if (string? pack) pack
                                      (format "~a-~a.tgz" (or (ig-config-id cfg) "package") (or (ig-config-version cfg) "0.1.0")))))
-    (printf "fsh: packed ~a resource(s) into ~a\n" (length artifacts) tgz))
+    (printf "fsh: packed ~a into ~a\n" (counted (length artifacts) "resource") tgz))
   ;; the files: always with -o; without it, beside the sources unless the package was what was asked
   ;; for (`--pack` alone used to leave a fsh-generated/ folder beside the sources as well)
   (when (or out (not pack))
@@ -88,7 +88,7 @@
       (call-with-output-file (build-path outdir name) #:exists 'replace
         (lambda (o) (write-fhir-json ig o #:indent 2) (newline o)))
       (printf "  ~a\n" name))
-    (printf "fsh: wrote ~a artifact(s) to ~a\n" (+ (length artifacts) (if ig 1 0)) outdir)))
+    (printf "fsh: wrote ~a to ~a\n" (counted (+ (length artifacts) (if ig 1 0)) "file") outdir)))
 
 ;; guide-resource : project source artifacts -> ImplementationGuide | #f   the guide the project's
 ;; sushi-config.yaml states, listing what the project defines (none without one)
